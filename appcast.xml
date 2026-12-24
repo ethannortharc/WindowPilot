@@ -3,6 +3,29 @@
     <channel>
         <title>WindowPilot</title>
         <item>
+            <title>1.5.0</title>
+            <pubDate>Wed, 23 Dec 2026 23:40:06 -0800</pubDate>
+            <sparkle:version>1.5.0</sparkle:version>
+            <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h2>New: Browser Tabs</h2>
+<p>Off until you turn it on: menu bar icon → <b>Show Browser Tabs…</b>, then press <b>⇧⌥Space</b>.</p>
+<ul>
+<li><b>Every Google Chrome page at a glance</b> — grouped and spread over your desktop, which stays visible behind. Click a page to go to it</li>
+<li><b>Find</b> — start typing; Return goes to the best match. Works while a Chinese or Japanese input method is still composing</li>
+<li><b>Put away and reopen</b> — save a group of pages and close them, and bring them back later. Pages are saved before anything closes</li>
+<li><b>Ask Claude (optional, separate switch)</b> — sort pages by what you are doing, or type a request such as “open the hotel page” and press ⌘Return. A page that is already open is switched to, not opened twice, and nothing closes until you confirm. Needs Claude Code on this Mac; known mail and banking sites and incognito tabs are not sent</li>
+<li><b>Command line</b> — <code>windowpilot-cli tabs</code> lists, searches, opens, puts away and restores</li>
+</ul>
+<h2>Improvements</h2>
+<ul>
+<li>One Settings window for shortcuts, browser tabs and Claude</li>
+</ul>
+]]></description>
+            <enclosure url="https://github.com/ethannortharc/WindowPilot/releases/download/v1.5.0/WindowPilot-1.5.0.dmg" length="3752300" type="application/octet-stream" sparkle:edSignature="Tzm5ESKl2YfcKWeNH4wckf7/d0EHLz0mmrS57VvI22E6Xxxv9xBJ+L5YOkn7CDJOxxA2vWCwL13vGNfvSVp/Dg=="/>
+        </item>
+        <item>
             <title>1.4.4</title>
             <pubDate>Sat, 25 Jul 2026 12:39:25 -0700</pubDate>
             <sparkle:version>1.4.4</sparkle:version>
@@ -19,33 +42,6 @@
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/ethannortharc/WindowPilot/releases/download/v1.4.3/WindowPilot-1.4.3.dmg" length="3353930" type="application/octet-stream" sparkle:edSignature="jCviXoUsi+RiQxcspzGuhtZSomKgdIyTgtGgW9U/8nCuXdAfYUbZl2tJpcPALl+8s+FHE0AWv+g5mJxLvSs3BA=="/>
-        </item>
-        <item>
-            <title>1.4.2</title>
-            <pubDate>Sat, 18 Jul 2026 11:59:26 -0700</pubDate>
-            <sparkle:version>1.4.2</sparkle:version>
-            <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h2>Fixes</h2>
-<ul>
-<li><b>Sidebar no longer disappears</b> — exiting fullscreen in the same window (or quitting a fullscreen app) previously left the strip hidden until you switched windows; it now returns within 2 seconds. It also correctly stays hidden over fullscreen games and video apps</li>
-<li><b>Actions always hit the window you selected</b> — switching tabs, filtering, or clicking a just-closed window can no longer focus, close, or minimize a different window; impossible targets now fail with a clear message instead</li>
-<li><b>Rapid switching is safe</b> — quickly clicking several windows in a row no longer lets an earlier switch "steal back" focus mid-animation</li>
-<li><b>Multi-display fullscreen</b> — exiting fullscreen to reach a window now targets the correct display, and windows no longer jump to the main screen</li>
-<li><b>Cross-Space browsing without Screen Recording</b> — windows on other Spaces appear even when the permission is declined</li>
-</ul>
-<h2>Improvements</h2>
-<ul>
-<li>VoiceOver can now navigate and activate all window cards</li>
-<li>One permission prompt at launch instead of three; Screen Recording is requested when first needed</li>
-<li>Panel gets a minimum size, ⌘K focuses search, and the Recent tab fits its content</li>
-<li>Faster first open; screenshot cache is now memory-bounded</li>
-<li>Pinned windows survive app renames and language changes</li>
-<li>Clearer window-state indicators and slightly larger card labels</li>
-</ul>
-]]></description>
-            <enclosure url="https://github.com/ethannortharc/WindowPilot/releases/download/v1.4.2/WindowPilot-1.4.2.dmg" length="3350171" type="application/octet-stream" sparkle:edSignature="uT2R4c5Kq4BIvbWKgAK19EvRRmllIkew2RxWPWNhlx3bm+Eob889E5rfFLN9iR6jhMc+cC+Cma9P5Q/cEId2BQ=="/>
         </item>
     </channel>
 </rss>

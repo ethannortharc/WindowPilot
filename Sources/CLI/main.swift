@@ -48,6 +48,8 @@ case "capture":
     }
     let output = args.count > 3 ? args[3] : "window-\(wid).png"
     cmdCapture(windowID: wid, outputPath: output)
+case "tabs":
+    TabsCommand().run(Array(args.dropFirst(2)))
 case "help", "--help", "-h":
     printHelp()
 case "version", "--version", "-v":
@@ -206,6 +208,8 @@ func printHelp() {
         search <query>                    Search windows, output JSON
         focus --id <windowID>             Focus a window by its ID
         capture <windowID> [output.png]   Capture window screenshot to file
+        tabs                              Google Chrome tabs: list, search, go, open, close,
+                                          put away, restore ('tabs help' for details)
         help                              Show this help
         version                           Show version
 

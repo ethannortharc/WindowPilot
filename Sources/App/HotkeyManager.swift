@@ -4,28 +4,45 @@ import HotKey
 /// Registers and manages global hotkeys with UserDefaults persistence.
 /// - Default Option+Space: toggle the main panel
 /// - Default Ctrl+Option+Space: show the carousel
+/// - Default Shift+Option+Space: toggle the tab overview (only while that feature is on)
 final class HotkeyManager {
 
     static let defaultPanelCombo = KeyCombo(key: .space, modifiers: [.option])
     static let defaultCarouselCombo = KeyCombo(key: .space, modifiers: [.control, .option])
+    static let defaultTabsCombo = KeyCombo(key: .space, modifiers: [.shift, .option])
 
     private var panelHotKey: HotKey?
     private var carouselHotKey: HotKey?
+    private var tabsHotKey: HotKey?
 
     private(set) var panelCombo: KeyCombo
     private(set) var carouselCombo: KeyCombo
+    private(set) var tabsCombo: KeyCombo
+
+    /// The tab shortcut is claimed only while the feature is on, so it stays
+    /// free for other apps otherwise.
+    var isTabsShortcutActive: Bool {
+        didSet { if isTabsShortcutActive != oldValue { register() } }
+    }
 
     private let onToggle: () -> Void
     private let onCarousel: () -> Void
+    private let onTabs: () -> Void
 
     /// Called after any shortcut change so the menu can update its labels.
     var onShortcutsChanged: (() -> Void)?
 
-    init(onToggle: @escaping () -> Void, onCarousel: @escaping () -> Void) {
+    init(
+        isTabsShortcutActive: Bool,
+        onToggle: @escaping () -> Void, onCarousel: @escaping () -> Void, onTabs: @escaping () -> Void
+    ) {
+        self.isTabsShortcutActive = isTabsShortcutActive
         self.onToggle = onToggle
         self.onCarousel = onCarousel
+        self.onTabs = onTabs
         self.panelCombo = Self.load(key: "panelShortcut") ?? Self.defaultPanelCombo
         self.carouselCombo = Self.load(key: "carouselShortcut") ?? Self.defaultCarouselCombo
+        self.tabsCombo = Self.load(key: "tabsShortcut") ?? Self.defaultTabsCombo
         register()
     }
 
@@ -33,6 +50,7 @@ final class HotkeyManager {
 
     var panelShortcutDisplay: String { panelCombo.description }
     var carouselShortcutDisplay: String { carouselCombo.description }
+    var tabsShortcutDisplay: String { tabsCombo.description }
 
     // MARK: - Update
 
@@ -50,11 +68,20 @@ final class HotkeyManager {
         onShortcutsChanged?()
     }
 
+    func updateTabs(_ combo: KeyCombo) {
+        tabsCombo = combo
+        Self.save(combo, key: "tabsShortcut")
+        register()
+        onShortcutsChanged?()
+    }
+
     func resetDefaults() {
         panelCombo = Self.defaultPanelCombo
         carouselCombo = Self.defaultCarouselCombo
+        tabsCombo = Self.defaultTabsCombo
         UserDefaults.standard.removeObject(forKey: "panelShortcut")
         UserDefaults.standard.removeObject(forKey: "carouselShortcut")
+        UserDefaults.standard.removeObject(forKey: "tabsShortcut")
         register()
         onShortcutsChanged?()
     }
@@ -64,11 +91,13 @@ final class HotkeyManager {
     func pauseAll() {
         panelHotKey?.isPaused = true
         carouselHotKey?.isPaused = true
+        tabsHotKey?.isPaused = true
     }
 
     func resumeAll() {
         panelHotKey?.isPaused = false
         carouselHotKey?.isPaused = false
+        tabsHotKey?.isPaused = false
     }
 
     // MARK: - Private
@@ -76,12 +105,18 @@ final class HotkeyManager {
     private func register() {
         panelHotKey = nil
         carouselHotKey = nil
+        tabsHotKey = nil
 
         panelHotKey = HotKey(keyCombo: panelCombo)
         panelHotKey?.keyDownHandler = { [weak self] in self?.onToggle() }
 
         carouselHotKey = HotKey(keyCombo: carouselCombo)
         carouselHotKey?.keyDownHandler = { [weak self] in self?.onCarousel() }
+
+        if isTabsShortcutActive {
+            tabsHotKey = HotKey(keyCombo: tabsCombo)
+            tabsHotKey?.keyDownHandler = { [weak self] in self?.onTabs() }
+        }
     }
 
     private static func save(_ combo: KeyCombo, key: String) {

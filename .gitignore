@@ -34,3 +34,6 @@ release-archive/
 
 # Local demo production workspace (plans, raw captures, and launch drafts)
 .demo-studio/
+
+# Agent worktrees
+.claude/worktrees/

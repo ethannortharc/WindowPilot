@@ -1,101 +1,150 @@
 import AppKit
 import HotKey
+import WindowPilotCore
 
-/// Minimal preferences panel for editing global keyboard shortcuts.
+/// Settings: global keyboard shortcuts and the browser-tab feature.
 final class PreferencesWindow: NSPanel {
 
+    /// The tab feature was switched on or off.
+    var onTabSettingsChanged: (() -> Void)?
+
     private let hotkeyManager: HotkeyManager
-    private var panelRecorder: ShortcutRecorderButton!
-    private var carouselRecorder: ShortcutRecorderButton!
+    private let tabSettings = TabSettings()
+
+    private let panelRecorder = ShortcutRecorderButton()
+    private let carouselRecorder = ShortcutRecorderButton()
+    private let tabsRecorder = ShortcutRecorderButton()
+    private let tabsCheckbox = NSButton(checkboxWithTitle: "Show Google Chrome tabs", target: nil, action: nil)
+    private let aiCheckbox = NSButton(checkboxWithTitle: "Let Claude sort tabs and answer requests (sends titles and addresses)", target: nil, action: nil)
+    private let hiddenSitesField = NSTextField()
+    private let dimmingSlider = NSSlider(value: 0.25, minValue: 0, maxValue: 0.8, target: nil, action: nil)
 
     init(hotkeyManager: HotkeyManager) {
         self.hotkeyManager = hotkeyManager
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 160),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 360),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
 
-        title = "Keyboard Shortcuts"
+        title = "WindowPilot Settings"
         isReleasedWhenClosed = false
         level = .floating
         setupUI()
     }
 
     func showWindow() {
-        panelRecorder.keyCombo = hotkeyManager.panelCombo
-        carouselRecorder.keyCombo = hotkeyManager.carouselCombo
+        refresh()
         center()
         makeKeyAndOrderFront(nil)
         NSRunningApplication.current.activate(options: .activateIgnoringOtherApps)
     }
 
+    private func refresh() {
+        panelRecorder.keyCombo = hotkeyManager.panelCombo
+        carouselRecorder.keyCombo = hotkeyManager.carouselCombo
+        tabsRecorder.keyCombo = hotkeyManager.tabsCombo
+        tabsCheckbox.state = tabSettings.isEnabled ? .on : .off
+        aiCheckbox.state = tabSettings.isAIEnabled ? .on : .off
+        hiddenSitesField.stringValue = tabSettings.hiddenSites.joined(separator: ", ")
+        dimmingSlider.doubleValue = tabSettings.dimming
+        for control in [tabsRecorder, aiCheckbox, dimmingSlider] as [NSControl] { control.isEnabled = tabSettings.isEnabled }
+        hiddenSitesField.isEnabled = tabSettings.isEnabled && tabSettings.isAIEnabled
+    }
+
     // MARK: - UI Setup
 
     private func setupUI() {
-        let contentView = NSView(frame: contentRect(forFrameRect: frame))
-        self.contentView = contentView
+        connect(panelRecorder) { [hotkeyManager] in hotkeyManager.updatePanel($0) }
+        connect(carouselRecorder) { [hotkeyManager] in hotkeyManager.updateCarousel($0) }
+        connect(tabsRecorder) { [hotkeyManager] in hotkeyManager.updateTabs($0) }
 
-        let padding: CGFloat = 20
-        let rowHeight: CGFloat = 28
-        let labelWidth: CGFloat = 140
-        let buttonWidth: CGFloat = 160
-
-        // Row 1: Panel shortcut
-        let panelLabel = NSTextField(labelWithString: "Window Navigator:")
-        panelLabel.frame = NSRect(x: padding, y: 100, width: labelWidth, height: rowHeight)
-        panelLabel.alignment = .right
-        contentView.addSubview(panelLabel)
-
-        panelRecorder = ShortcutRecorderButton()
-        panelRecorder.frame = NSRect(x: padding + labelWidth + 10, y: 100, width: buttonWidth, height: rowHeight)
-        panelRecorder.keyCombo = hotkeyManager.panelCombo
-        panelRecorder.onRecordingStarted = { [weak self] in self?.hotkeyManager.pauseAll() }
-        panelRecorder.onRecorded = { [weak self] combo in
-            self?.hotkeyManager.updatePanel(combo)
-            self?.hotkeyManager.resumeAll()
+        for control in [tabsCheckbox, aiCheckbox, hiddenSitesField, dimmingSlider] as [NSControl] {
+            control.target = self
+            control.action = #selector(tabSettingChanged)
         }
-        panelRecorder.onRecordingCancelled = { [weak self] in self?.hotkeyManager.resumeAll() }
-        contentView.addSubview(panelRecorder)
+        hiddenSitesField.placeholderString = "example.com, work.example.org"
+        hiddenSitesField.widthAnchor.constraint(equalToConstant: 270).isActive = true
+        dimmingSlider.widthAnchor.constraint(equalToConstant: 270).isActive = true
 
-        // Row 2: Carousel shortcut
-        let carouselLabel = NSTextField(labelWithString: "Window Carousel:")
-        carouselLabel.frame = NSRect(x: padding, y: 64, width: labelWidth, height: rowHeight)
-        carouselLabel.alignment = .right
-        contentView.addSubview(carouselLabel)
+        let separator = NSBox()
+        separator.boxType = .separator
 
-        carouselRecorder = ShortcutRecorderButton()
-        carouselRecorder.frame = NSRect(x: padding + labelWidth + 10, y: 64, width: buttonWidth, height: rowHeight)
-        carouselRecorder.keyCombo = hotkeyManager.carouselCombo
-        carouselRecorder.onRecordingStarted = { [weak self] in self?.hotkeyManager.pauseAll() }
-        carouselRecorder.onRecorded = { [weak self] combo in
-            self?.hotkeyManager.updateCarousel(combo)
-            self?.hotkeyManager.resumeAll()
-        }
-        carouselRecorder.onRecordingCancelled = { [weak self] in self?.hotkeyManager.resumeAll() }
-        contentView.addSubview(carouselRecorder)
+        let grid = NSGridView(views: [
+            [label("Window Navigator:"), panelRecorder],
+            [label("Window Carousel:"), carouselRecorder],
+            [separator],
+            [label("Browser Tabs:"), tabsCheckbox],
+            [label("Tab Overview:"), tabsRecorder],
+            [label("Darken Desktop:"), dimmingSlider],
+            [NSGridCell.emptyContentView, aiCheckbox],
+            [label("Hide From Claude:"), hiddenSitesField],
+            [NSGridCell.emptyContentView, note("Mail, banking and incognito tabs are always hidden.")],
+        ])
+        grid.rowSpacing = 12
+        grid.columnSpacing = 12
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.mergeCells(inHorizontalRange: NSRange(location: 0, length: 2), verticalRange: NSRange(location: 2, length: 1))
+        grid.cell(atColumnIndex: 0, rowIndex: 2).xPlacement = .fill
+        grid.row(at: 8).topPadding = -6
 
-        // Bottom buttons
-        let resetButton = NSButton(title: "Reset Defaults", target: self, action: #selector(resetDefaults))
-        resetButton.frame = NSRect(x: padding, y: 16, width: 120, height: 32)
-        resetButton.bezelStyle = .rounded
-        contentView.addSubview(resetButton)
-
+        let resetButton = NSButton(title: "Reset Shortcuts", target: self, action: #selector(resetDefaults))
         let doneButton = NSButton(title: "Done", target: self, action: #selector(doneAction))
-        doneButton.frame = NSRect(x: 280, y: 16, width: 80, height: 32)
-        doneButton.bezelStyle = .rounded
         doneButton.keyEquivalent = "\r"
-        contentView.addSubview(doneButton)
+        let buttons = NSStackView(views: [resetButton, NSView(), doneButton])
+
+        let stack = NSStackView(views: [grid, buttons])
+        stack.orientation = .vertical
+        stack.spacing = 20
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        buttons.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48).isActive = true
+        contentView = stack
+        setContentSize(stack.fittingSize)
+    }
+
+    private func label(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
+
+    private func note(_ text: String) -> NSTextField {
+        let note = NSTextField(labelWithString: text)
+        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        note.textColor = .secondaryLabelColor
+        return note
+    }
+
+    private func connect(_ recorder: ShortcutRecorderButton, update: @escaping (KeyCombo) -> Void) {
+        recorder.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        recorder.onRecordingStarted = { [hotkeyManager] in hotkeyManager.pauseAll() }
+        recorder.onRecorded = { [hotkeyManager] combo in
+            update(combo)
+            hotkeyManager.resumeAll()
+        }
+        recorder.onRecordingCancelled = { [hotkeyManager] in hotkeyManager.resumeAll() }
+    }
+
+    @objc private func tabSettingChanged() {
+        tabSettings.isEnabled = tabsCheckbox.state == .on
+        tabSettings.isAIEnabled = aiCheckbox.state == .on
+        tabSettings.dimming = dimmingSlider.doubleValue
+        saveHiddenSites()
+        refresh()
+        onTabSettingsChanged?()
+    }
+
+    private func saveHiddenSites() {
+        tabSettings.hiddenSites = hiddenSitesField.stringValue
+            .split { $0 == "," || $0.isWhitespace }.map(String.init)
     }
 
     @objc private func resetDefaults() {
         hotkeyManager.resetDefaults()
-        panelRecorder.keyCombo = hotkeyManager.panelCombo
-        carouselRecorder.keyCombo = hotkeyManager.carouselCombo
+        refresh()
     }
 
     @objc private func doneAction() {
+        // Text still being edited has not sent its action yet.
+        saveHiddenSites()
         orderOut(nil)
     }
 }

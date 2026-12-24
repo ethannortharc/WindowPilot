@@ -50,6 +50,25 @@ final class TabTopicTests: XCTestCase {
     func testUnlistedBanksCountAsFinance() {
         XCTAssertEqual(TabTopic.of(TabAddress("https://online.smalltownbank.example")), .finance)
     }
+
+    func testMailAndMoneyWinOverTheSiteTheyBelongTo() {
+        for mail in ["mail.notion.so", "mail.sohu.com", "outlook.cloud.microsoft", "qiye.aliyun.com", "app.tuta.com",
+                     "webmail.corp.example", "mail.corp.example:8443", "corp.example/owa/", "www.icloud.com/mail/"] {
+            XCTAssertEqual(TabTopic.of(TabAddress("https://" + mail)), .mail, mail)
+        }
+        for money in ["www.hsbc.com.hk", "pnc.com", "truist.com", "secure.ally.com", "ccb.com", "boc.cn", "abchina.com",
+                      "sofi.com", "wealthfront.com", "quickbooks.intuit.com", "my.smallcreditunion.example"] {
+            XCTAssertEqual(TabTopic.of(TabAddress("https://" + money)), .finance, money)
+        }
+        XCTAssertEqual(TabTopic.of(TabAddress("https://notion.so/x")), .work)
+        XCTAssertEqual(TabTopic.of(TabAddress("https://docs.stripe.com/api")), .dev)
+    }
+
+    func testOnlyListedDomainsThemselvesAreWellKnown() {
+        XCTAssertTrue(TabTopic.isWellKnown(domain: "github.com"))
+        XCTAssertFalse(TabTopic.isWellKnown(domain: "attacker.github.io"))
+        XCTAssertFalse(TabTopic.isWellKnown(domain: ""))
+    }
 }
 
 final class TabGrouperTests: XCTestCase {

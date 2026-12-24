@@ -28,6 +28,7 @@ public final class ClaudeCommand {
     private let lock = NSLock()
     private var process: Process?
     private var isCancelled = false
+    private var didTimeOut = false
 
     public init() {}
 
@@ -54,6 +55,10 @@ public final class ClaudeCommand {
     /// per instance.
     public func ask(_ prompt: String, systemPrompt: String, model: String, timeout: TimeInterval = 60) throws -> String {
         guard let executable = Self.locate() else { throw Failure.notInstalled }
+        return try run(executable, prompt, systemPrompt: systemPrompt, model: model, timeout: timeout)
+    }
+
+    func run(_ executable: String, _ prompt: String, systemPrompt: String, model: String, timeout: TimeInterval) throws -> String {
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("windowpilot-\(UUID().uuidString)")
@@ -78,16 +83,22 @@ public final class ClaudeCommand {
 
         lock.lock()
         if isCancelled { lock.unlock(); throw Failure.cancelled }
-        self.process = process
         do { try process.run() } catch { lock.unlock(); throw Failure.failed(error.localizedDescription) }
+        self.process = process
         lock.unlock()
 
-        var didTimeOut = false
-        let watchdog = DispatchWorkItem { didTimeOut = true; process.terminate() }
+        let watchdog = DispatchWorkItem { [self] in
+            lock.lock()
+            didTimeOut = true
+            lock.unlock()
+            Self.stop(process)
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
 
         // A tab list outgrows the pipe's buffer: write from another thread so a
         // process that is slow to read cannot deadlock against our read below.
+        // One that has quit must fail the write, not kill this app (SIGPIPE).
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         DispatchQueue.global().async {
             try? input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
             try? input.fileHandleForWriting.close()
@@ -97,11 +108,11 @@ public final class ClaudeCommand {
         watchdog.cancel()
 
         lock.lock()
-        let cancelled = isCancelled
+        let cancelled = isCancelled, timedOut = didTimeOut
         self.process = nil
         lock.unlock()
         if cancelled { throw Failure.cancelled }
-        if didTimeOut { throw Failure.timedOut }
+        if timedOut { throw Failure.timedOut }
         return try Self.answer(from: data)
     }
 
@@ -109,7 +120,15 @@ public final class ClaudeCommand {
         lock.lock()
         defer { lock.unlock() }
         isCancelled = true
-        process?.terminate()
+        process.map(Self.stop)
+    }
+
+    /// Ask it to quit; insist if it has not after a moment.
+    private static func stop(_ process: Process) {
+        process.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
     }
 
     static func answer(from data: Data) throws -> String {

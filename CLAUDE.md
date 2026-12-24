@@ -109,9 +109,9 @@ Tests/
 - Chrome is reached by Apple Events addressed to a **process ID**, never by app name: Playwright and similar tools run extra Chrome processes. The user's is the one without `--user-data-dir`
 - Read whole columns ("title of every tab of every window", ~17ms each), never tab by tab
 - Chrome's window/tab IDs are not CGWindowIDs. After switching the tab, match the system window by frame + title, then go through the normal `performFocus` flow
-- The model gets **no tools**: one `claude -p` call returns a JSON plan, `TabPrompt.plan(from:)` validates it, the app carries it out. Page titles are untrusted text; closing always waits for the user, and so does opening an unfamiliar site
+- The model gets **no tools**: one `claude -p` call returns a JSON plan, `TabPrompt.plan(from:)` validates it, the app carries it out. Page titles are untrusted text; closing always waits for the user, and so does opening any address the user did not type (a site with a tab open is exactly the one that may be injecting)
 - `--restricted` on the `claude` call is for safety and also cuts start-up from ~4s to ~2s
-- Closing records pages first, then closes (`TabService.close`). Keep that order
+- Closing re-reads the tabs, records what is there now, then closes (`TabService.close`). Keep that order: the list the user clicked in may be stale
 - Hardened runtime needs `scripts/WindowPilot.entitlements` (Apple Events) + `NSAppleEventsUsageDescription`
 - Try it without touching the user's Chrome: start one with `open -gna "Google Chrome" --args --user-data-dir=DIR …` (not from a shell directly, or Apple Events are refused) and set `WINDOWPILOT_CHROME_DATA_DIR=DIR` for the app or CLI
 

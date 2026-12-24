@@ -11,13 +11,18 @@ import SQLite3
 /// icon; the caller then shows a letter instead.
 public final class FaviconReader {
 
-    private let databases: [URL]
+    private let dataDirectory: URL
 
     public init(dataDirectory: URL = FaviconReader.defaultDataDirectory()) {
+        self.dataDirectory = dataDirectory
+    }
+
+    /// One per Chrome profile.
+    private var databases: [URL] {
         let profiles = (try? FileManager.default.contentsOfDirectory(
             at: dataDirectory, includingPropertiesForKeys: nil
         )) ?? []
-        databases = profiles
+        return profiles
             .filter { $0.lastPathComponent == "Default" || $0.lastPathComponent.hasPrefix("Profile ") }
             .map { $0.appendingPathComponent("Favicons") }
             .filter { FileManager.default.fileExists(atPath: $0.path) }

@@ -3,7 +3,7 @@ import HotKey
 import WindowPilotCore
 
 /// Settings: global keyboard shortcuts and the browser-tab feature.
-final class PreferencesWindow: NSPanel {
+final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
 
     /// The tab feature was switched on or off.
     var onTabSettingsChanged: (() -> Void)?
@@ -17,6 +17,7 @@ final class PreferencesWindow: NSPanel {
     private let tabsCheckbox = NSButton(checkboxWithTitle: "Show Google Chrome tabs", target: nil, action: nil)
     private let aiCheckbox = NSButton(checkboxWithTitle: "Let Claude sort tabs and answer requests (sends titles and addresses)", target: nil, action: nil)
     private let hiddenSitesField = NSTextField()
+    private let hiddenSitesNote = NSTextField(labelWithString: "")
     private let dimmingSlider = NSSlider(value: 0.25, minValue: 0, maxValue: 0.8, target: nil, action: nil)
 
     init(hotkeyManager: HotkeyManager) {
@@ -36,6 +37,8 @@ final class PreferencesWindow: NSPanel {
 
     func showWindow() {
         refresh()
+        hiddenSitesField.stringValue = tabSettings.hiddenSites.joined(separator: ", ")
+        showUnreadableSites([])
         center()
         makeKeyAndOrderFront(nil)
         NSRunningApplication.current.activate(options: .activateIgnoringOtherApps)
@@ -47,7 +50,6 @@ final class PreferencesWindow: NSPanel {
         tabsRecorder.keyCombo = hotkeyManager.tabsCombo
         tabsCheckbox.state = tabSettings.isEnabled ? .on : .off
         aiCheckbox.state = tabSettings.isAIEnabled ? .on : .off
-        hiddenSitesField.stringValue = tabSettings.hiddenSites.joined(separator: ", ")
         dimmingSlider.doubleValue = tabSettings.dimming
         for control in [tabsRecorder, aiCheckbox, dimmingSlider] as [NSControl] { control.isEnabled = tabSettings.isEnabled }
         hiddenSitesField.isEnabled = tabSettings.isEnabled && tabSettings.isAIEnabled
@@ -60,7 +62,8 @@ final class PreferencesWindow: NSPanel {
         connect(carouselRecorder) { [hotkeyManager] in hotkeyManager.updateCarousel($0) }
         connect(tabsRecorder) { [hotkeyManager] in hotkeyManager.updateTabs($0) }
 
-        for control in [tabsCheckbox, aiCheckbox, hiddenSitesField, dimmingSlider] as [NSControl] {
+        hiddenSitesField.delegate = self
+        for control in [tabsCheckbox, aiCheckbox, dimmingSlider] as [NSControl] {
             control.target = self
             control.action = #selector(tabSettingChanged)
         }
@@ -80,7 +83,7 @@ final class PreferencesWindow: NSPanel {
             [label("Darken Desktop:"), dimmingSlider],
             [NSGridCell.emptyContentView, aiCheckbox],
             [label("Hide From Claude:"), hiddenSitesField],
-            [NSGridCell.emptyContentView, note("Mail, banking and incognito tabs are always hidden.")],
+            [NSGridCell.emptyContentView, hiddenSitesNote],
         ])
         grid.rowSpacing = 12
         grid.columnSpacing = 12
@@ -89,6 +92,11 @@ final class PreferencesWindow: NSPanel {
         grid.mergeCells(inHorizontalRange: NSRange(location: 0, length: 2), verticalRange: NSRange(location: 2, length: 1))
         grid.cell(atColumnIndex: 0, rowIndex: 2).xPlacement = .fill
         grid.row(at: 8).topPadding = -6
+
+        hiddenSitesNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hiddenSitesNote.lineBreakMode = .byTruncatingTail
+        hiddenSitesNote.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        showUnreadableSites([])
 
         let resetButton = NSButton(title: "Reset Shortcuts", target: self, action: #selector(resetDefaults))
         let doneButton = NSButton(title: "Done", target: self, action: #selector(doneAction))
@@ -106,13 +114,6 @@ final class PreferencesWindow: NSPanel {
 
     private func label(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
 
-    private func note(_ text: String) -> NSTextField {
-        let note = NSTextField(labelWithString: text)
-        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        note.textColor = .secondaryLabelColor
-        return note
-    }
-
     private func connect(_ recorder: ShortcutRecorderButton, update: @escaping (KeyCombo) -> Void) {
         recorder.widthAnchor.constraint(equalToConstant: 160).isActive = true
         recorder.onRecordingStarted = { [hotkeyManager] in hotkeyManager.pauseAll() }
@@ -127,14 +128,28 @@ final class PreferencesWindow: NSPanel {
         tabSettings.isEnabled = tabsCheckbox.state == .on
         tabSettings.isAIEnabled = aiCheckbox.state == .on
         tabSettings.dimming = dimmingSlider.doubleValue
-        saveHiddenSites()
         refresh()
         onTabSettingsChanged?()
     }
 
+    // Saved with every keystroke: however the window goes away, a site typed
+    // here is hidden.
+    func controlTextDidChange(_ notification: Notification) { saveHiddenSites() }
+
     private func saveHiddenSites() {
-        tabSettings.hiddenSites = hiddenSitesField.stringValue
-            .split { $0 == "," || $0.isWhitespace }.map(String.init)
+        let entered = TabSettings.parseSites(hiddenSitesField.stringValue)
+        tabSettings.hiddenSites = entered.sites
+        showUnreadableSites(entered.unreadable)
+    }
+
+    private func showUnreadableSites(_ entries: [String]) {
+        if entries.isEmpty {
+            hiddenSitesNote.stringValue = "Known mail and banking sites and incognito tabs are already hidden."
+            hiddenSitesNote.textColor = .secondaryLabelColor
+        } else {
+            hiddenSitesNote.stringValue = "Not a site, so not hidden: \(entries.joined(separator: ", "))"
+            hiddenSitesNote.textColor = .systemOrange
+        }
     }
 
     @objc private func resetDefaults() {
@@ -143,8 +158,6 @@ final class PreferencesWindow: NSPanel {
     }
 
     @objc private func doneAction() {
-        // Text still being edited has not sent its action yet.
-        saveHiddenSites()
         orderOut(nil)
     }
 }

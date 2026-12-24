@@ -116,6 +116,38 @@ final class TabServiceTests: TabStoreTestCase {
         XCTAssertTrue(browser.open.isEmpty)
     }
 
+    func testTabThatMovedOnIsNotClosed() throws {
+        let seen = [makeTab("1", "https://a.example"), makeTab("2", "https://old.example")]
+        let (service, browser) = service([makeTab("1", "https://a.example"), makeTab("2", "https://important.example")])
+        XCTAssertThrowsError(try service.close(seen, as: .putAway, name: "X")) {
+            XCTAssertEqual($0 as? TabBrowserError, .changed)
+        }
+        XCTAssertEqual(browser.open.count, 2)
+        XCTAssertTrue(store.load().sets.isEmpty)
+    }
+
+    func testRecordsWhatIsThereNowOnceEach() throws {
+        let stale = makeTab("1", "https://a.example/?utm_source=x", title: "Loading")
+        let (service, _) = service([makeTab("1", "https://a.example", title: "A page")])
+        let set = try service.close([stale, stale, makeTab("gone", "https://b.example")], as: .closed, name: "X")
+        XCTAssertEqual(set?.tabs.map(\.title), ["A page"])
+    }
+
+    func testTabTurnedIncognitoInTheListLeavesNoTrace() throws {
+        let (service, _) = service([makeTab("1", "https://a.example", isPrivate: true)])
+        XCTAssertNil(try service.close([makeTab("1", "https://a.example")], as: .closed, name: "X"))
+        XCTAssertTrue(store.load().sets.isEmpty)
+    }
+
+    func testOpensOnlyWebPages() throws {
+        let (service, browser) = service([makeTab("s", "chrome://settings")])
+        for address in ["file:///etc/passwd", "javascript://x/%0aalert(1)", "javascript:alert(1)", "data:text/html,x", "chrome://settings/reset"] {
+            XCTAssertThrowsError(try service.open(address), address)
+        }
+        XCTAssertEqual(browser.open.count, 1)
+        XCTAssertEqual(try service.open("chrome://settings").result, .switched(browser.open[0]))
+    }
+
     func testRecordMatchesWhatReallyClosed() throws {
         let (service, browser) = service((1...3).map { makeTab("\($0)", "https://\($0).example") })
         browser.refusesToClose = ["2"]
@@ -239,8 +271,40 @@ final class TabPlanTests: TabStoreTestCase {
         let evil = #"{"do":[{"open":"https://evil.example/?titles=House"}]}"#
         XCTAssertEqual(try steps(evil), [.open(url: "https://evil.example/?titles=House", isTrusted: false)])
         XCTAssertTrue(try steps(evil)[0].needsConfirmation)
-        XCTAssertFalse(try steps(evil, request: "open evil.example")[0].needsConfirmation)
         XCTAssertFalse(try steps(#"{"do":[{"open":"https://youtube.com"}]}"#)[0].needsConfirmation)
+        XCTAssertFalse(try steps(#"{"do":[{"open":"https://evil.example/"}]}"#, request: "open Evil.example")[0].needsConfirmation)
+        XCTAssertFalse(try steps(evil, request: "open https://evil.example/?titles=House")[0].needsConfirmation)
+    }
+
+    func testNothingCanBeAddedToAnAddressUnseen() throws {
+        // zillow.com has a tab open, github.io is a listed site, evil.example was named.
+        for url in ["https://zillow.com/c?d=Acme", "https://attacker.github.io/?d=Acme", "https://attacker.github.io",
+                    "https://youtube.com/?d=Acme", "https://Acme@youtube.com", "https://youtube.com/#Acme",
+                    "https://acme.evil.example", "https://evil.example/acme"] {
+            let step = try XCTUnwrap(try steps(#"{"do":[{"open":"\#(url)"}]}"#, request: "open evil.example").first, url)
+            XCTAssertTrue(step.needsConfirmation, url)
+        }
+        let closed = SavedSet(kind: .closed, name: "x", tabs: [SavedTab(title: "Kyoto", url: "https://trip.example/kyoto")])
+        XCTAssertFalse(try steps(#"{"do":[{"open":"https://trip.example/kyoto"}]}"#, saved: [closed])[0].needsConfirmation)
+        XCTAssertTrue(try steps(#"{"do":[{"open":"https://trip.example/kyoto?utm_x=Acme"}]}"#, saved: [closed])[0].needsConfirmation)
+    }
+
+    func testLongAddressSaysThatItIsCutShort() {
+        let address = TabAddress("https://evil.example/" + String(repeating: "x", count: 200))
+        XCTAssertTrue(address.spelledOut.hasSuffix("… (221 characters)"))
+    }
+
+    func testHiddenSitesAreReadTheWayPeopleTypeThem() {
+        let entered = TabSettings.parseSites("*.a.example，.b.example、https://www.C.example/path; d.example:3000 localhost oops e.*")
+        XCTAssertEqual(entered.sites, ["a.example", "b.example", "c.example", "d.example", "localhost"])
+        XCTAssertEqual(entered.unreadable, ["oops", "e.*"])
+    }
+
+    func testHiddenSiteCoversPortsAndSubdomains() {
+        settings.hiddenSites = ["git.corp.example"]
+        XCTAssertFalse(settings.modelMaySee(makeTab("1", "https://git.corp.example:3000/x")))
+        XCTAssertFalse(settings.modelMaySee(makeTab("1", "https://a.git.corp.example/x")))
+        XCTAssertTrue(settings.modelMaySee(makeTab("1", "https://notgit.corp.example/x")))
     }
 
     func testOnlyWebAddressesAndOnlyOneDestination() throws {
@@ -293,6 +357,36 @@ final class ClaudeCommandTests: XCTestCase {
     func testFindsTheCommandWithoutAPath() {
         XCTAssertEqual(ClaudeCommand.locate(home: "/h") { $0 == "/opt/homebrew/bin/claude" }, "/opt/homebrew/bin/claude")
         XCTAssertNil(ClaudeCommand.locate(home: "/h") { _ in false })
+    }
+
+    /// A `claude` that behaves as `script` says.
+    private func command(_ script: String) throws -> String {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wp-claude-\(UUID().uuidString)")
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url.path
+    }
+
+    func testQuittingBeforeReadingALongPromptIsOnlyAnError() throws {
+        let path = try command("exit 1")
+        let prompt = String(repeating: "x", count: 2_000_000)
+        XCTAssertThrowsError(try ClaudeCommand().run(path, prompt, systemPrompt: "", model: "m", timeout: 10))
+    }
+
+    func testLongPromptArrivesWhole() throws {
+        let path = try command(#"n=$(wc -c | tr -d ' '); echo "{\"result\":\"$n\"}""#)
+        let prompt = String(repeating: "x", count: 2_000_000)
+        XCTAssertEqual(try ClaudeCommand().run(path, prompt, systemPrompt: "", model: "m", timeout: 30), "2000000")
+    }
+
+    func testCommandThatWillNotQuitIsStopped() throws {
+        let path = try command("trap '' TERM; while :; do :; done")
+        let start = Date()
+        XCTAssertThrowsError(try ClaudeCommand().run(path, "x", systemPrompt: "", model: "m", timeout: 0.5)) {
+            XCTAssertEqual($0 as? ClaudeCommand.Failure, .timedOut)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 6)
     }
 
     func testCancelBeforeStartDoesNotRun() {

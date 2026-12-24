@@ -50,12 +50,15 @@ public final class TabService {
         case opened(windowID: String)
     }
 
-    /// Switches to the page when it is already open; opens it otherwise.
+    /// Switches to the page when it is already open; opens it otherwise. Only
+    /// web pages are opened: scripts, local files and browser commands are not.
     public func open(_ url: String) throws -> (result: OpenResult, window: WindowInfo?) {
         if let tab = TabMatcher.openTab(for: url, in: try browser.tabs()) {
             return (.switched(tab), try show(tab))
         }
-        let windowID = try browser.open(url: TabMatcher.normalize(url), inWindow: nil)
+        let url = TabMatcher.normalize(url), address = TabAddress(url)
+        guard address.isWeb, !address.host.isEmpty else { throw TabBrowserError.notWeb }
+        let windowID = try browser.open(url: url, inWindow: nil)
         return (.opened(windowID: windowID), try browser.systemWindow(for: windowID, title: ""))
     }
 
@@ -65,9 +68,14 @@ public final class TabService {
     /// a refused close leaves a page listed twice, never lost. Incognito tabs
     /// are closed without a record.
     ///
+    /// `tabs` is what the user saw, possibly a while ago. What is closed and
+    /// recorded is what is there now; a tab that has moved on to another page
+    /// stops the whole thing before it starts.
+    ///
     /// - Returns: the record as it stands, or nil when nothing was recorded.
     @discardableResult
     public func close(_ tabs: [BrowserTab], as kind: SavedSet.Kind, name: String) throws -> SavedSet? {
+        let tabs = try current(tabs)
         let recorded = tabs.filter { !$0.isPrivate }
         let set = SavedSet(kind: kind, name: name, tabs: recorded.map(SavedTab.init))
         if !recorded.isEmpty { try store.update { $0.sets.append(set) } }
@@ -76,7 +84,6 @@ public final class TabService {
         var failure: Error?
         for tab in tabs {
             do {
-                guard !tab.isWebApp else { throw TabBrowserError.isWebApp }
                 try browser.close(tab)
                 closed.insert(tab.id)
             } catch TabBrowserError.gone {
@@ -94,6 +101,20 @@ public final class TabService {
             if let i = contents.sets.firstIndex(where: { $0.id == set.id }) { contents.sets[i].tabs = kept }
         }
         throw failure ?? TabBrowserError.gone
+    }
+
+    /// These tabs as they are now, each once, without those closed meanwhile.
+    private func current(_ tabs: [BrowserTab]) throws -> [BrowserTab] {
+        let live = Dictionary(try browser.tabs().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen: Set<String> = []
+        let found = try tabs.filter { seen.insert($0.id).inserted }.compactMap { tab -> BrowserTab? in
+            guard let now = live[tab.id] else { return nil }
+            if now.isWebApp { throw TabBrowserError.isWebApp }
+            if now.address.key != tab.address.key { throw TabBrowserError.changed }
+            return now
+        }
+        if found.isEmpty { throw TabBrowserError.gone }
+        return found
     }
 
     /// Reopens a saved set, skipping pages that are open again already, and

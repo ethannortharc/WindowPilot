@@ -32,6 +32,9 @@ public enum TabBrowserError: Error, Equatable {
     /// The tab or window no longer exists.
     case gone
     case isWebApp
+    /// The tab shows another page than the one that was asked about.
+    case changed
+    case notWeb
     case failed(Int)
 
     init(status: Int) {
@@ -52,6 +55,8 @@ public enum TabBrowserError: Error, Equatable {
         case .timedOut: return "Google Chrome didn't answer. Try again."
         case .gone: return "That tab is no longer open."
         case .isWebApp: return "That page is an installed app. Quit it yourself if you want it closed."
+        case .changed: return "A page changed in the meantime, so nothing was closed. Look again."
+        case .notWeb: return "Only web addresses can be opened."
         case .failed(let status): return "Google Chrome reported an error (\(status))."
         }
     }
@@ -99,28 +104,29 @@ public final class ChromeBridge: TabBrowser {
         // shows up as columns of different shapes. Read again when that happens.
         for _ in 0..<4 {
             let everyTab = Self.every("CrTb", of: Self.everyWindow)
-            let windowIDs = try strings(Self.property("ID  ", of: Self.everyWindow), pid)
-            guard !windowIDs.isEmpty else { return [] }
-            let modes = try strings(Self.property("mode", of: Self.everyWindow), pid)
+            let windows = try windows(pid)
+            guard !windows.isEmpty else { return [] }
             let active = try strings(Self.property("acTI", of: Self.everyWindow), pid)
-            let webApps = try webAppWindows(windowIDs, pid)
             let ids = try table(Self.property("ID  ", of: everyTab), pid)
             let titles = try table(Self.property("pnam", of: everyTab), pid)
             let urls = try table(Self.property("URL ", of: everyTab), pid)
             let idsAgain = try table(Self.property("ID  ", of: everyTab), pid)
+            // Windows are listed front to back: switching between two of them
+            // would hand one's tabs, and its being incognito, to the other.
+            let windowsAgain = try strings(Self.property("ID  ", of: Self.everyWindow), pid)
 
-            guard ids == idsAgain, ids.count == windowIDs.count, modes.count == windowIDs.count,
-                  active.count == windowIDs.count,
+            guard ids == idsAgain, windowsAgain == windows.map(\.id),
+                  ids.count == windows.count, active.count == windows.count,
                   titles.map(\.count) == ids.map(\.count), urls.map(\.count) == ids.map(\.count)
             else { continue }
 
-            return windowIDs.indices.flatMap { w in
+            return windows.indices.flatMap { w in
                 ids[w].indices.map { t in
                     BrowserTab(
-                        id: ids[w][t], windowID: windowIDs[w], index: t + 1,
+                        id: ids[w][t], windowID: windows[w].id, index: t + 1,
                         title: titles[w][t], url: urls[w][t],
-                        isActive: Int(active[w]) == t + 1, isPrivate: modes[w] == "incognito",
-                        isWebApp: webApps.contains(windowIDs[w])
+                        isActive: Int(active[w]) == t + 1, isPrivate: windows[w].isPrivate,
+                        isWebApp: windows[w].isWebApp
                     )
                 }
             }
@@ -149,10 +155,7 @@ public final class ChromeBridge: TabBrowser {
     @discardableResult
     public func open(url: String, inWindow windowID: String?) throws -> String {
         let pid = try processID()
-        let ids = try strings(Self.property("ID  ", of: Self.everyWindow), pid)
-        let modes = ids.isEmpty ? [] : try strings(Self.property("mode", of: Self.everyWindow), pid)
-        let webApps = ids.isEmpty ? [] : try webAppWindows(ids, pid)
-        let normal = zip(ids, modes).filter { $0.1 != "incognito" && !webApps.contains($0.0) }.map(\.0)
+        let normal = try windows(pid).filter { !$0.isPrivate && !$0.isWebApp }.map(\.id)
 
         if let target = windowID.flatMap({ normal.contains($0) ? $0 : nil }) ?? normal.first {
             let properties = Descriptor.record()
@@ -181,7 +184,7 @@ public final class ChromeBridge: TabBrowser {
         let reply = try send("core", "getd", ["----": Self.property("pbnd", of: Self.object("cwin", id: windowID))], pid)
         guard let bounds = reply.flatMap(Self.rectangle) else { return nil }
         var owner = pid
-        if try webAppWindows([windowID], pid).contains(windowID) {
+        if try windows(pid).first(where: { $0.id == windowID })?.isWebApp == true {
             let url = try strings(Self.property("URL ", of: Self.property("acTa", of: Self.object("cwin", id: windowID))), pid).first
             guard let app = Self.webAppProcess(showing: TabAddress(url ?? "")) else { return nil }
             owner = app
@@ -212,15 +215,26 @@ public final class ChromeBridge: TabBrowser {
         return best.map { WindowInfo(id: $0.id, ownerPID: $0.pid, title: $0.title, bounds: $0.bounds) }
     }
 
-    /// Which of these windows are installed web apps. Chrome does not say so;
-    /// what gives them away is that another process draws them, so Chrome's own
-    /// (stand-in) window has no name and cannot be closed by its title bar.
-    private func webAppWindows(_ ids: [String], _ pid: pid_t) throws -> Set<String> {
-        let all = try strings(Self.property("ID  ", of: Self.everyWindow), pid)
-        let closeable = try strings(Self.property("hclb", of: Self.everyWindow), pid)
-        let names = try strings(Self.property("pnam", of: Self.everyWindow), pid)
-        guard all.count == closeable.count, all.count == names.count else { throw TabBrowserError.timedOut }
-        return Set(all.indices.filter { closeable[$0] == "false" && names[$0].isEmpty }.map { all[$0] }).intersection(ids)
+    /// Chrome's windows, front to back.
+    ///
+    /// Chrome does not say which are installed web apps. What gives them away is
+    /// that another process draws them, so Chrome's own (stand-in) window has no
+    /// name and cannot be closed by its title bar.
+    private func windows(_ pid: pid_t) throws -> [(id: String, isPrivate: Bool, isWebApp: Bool)] {
+        for _ in 0..<4 {
+            let ids = try strings(Self.property("ID  ", of: Self.everyWindow), pid)
+            guard !ids.isEmpty else { return [] }
+            let modes = try strings(Self.property("mode", of: Self.everyWindow), pid)
+            let closeable = try strings(Self.property("hclb", of: Self.everyWindow), pid)
+            let names = try strings(Self.property("pnam", of: Self.everyWindow), pid)
+            guard try strings(Self.property("ID  ", of: Self.everyWindow), pid) == ids,
+                  [modes.count, closeable.count, names.count].allSatisfy({ $0 == ids.count })
+            else { continue }
+            return ids.indices.map {
+                (ids[$0], modes[$0] == "incognito", closeable[$0] == "false" && names[$0].isEmpty)
+            }
+        }
+        throw TabBrowserError.timedOut
     }
 
     // MARK: Process

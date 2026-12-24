@@ -8,8 +8,9 @@ import Foundation
 ///
 /// Page titles are written by websites and can carry instructions aimed at the
 /// model. The worst such text can achieve is a proposal: closing always waits
-/// for the user, and so does opening an address the user has shown no sign of
-/// wanting (an address can smuggle data out).
+/// for the user, and so does opening an address the user did not spell out: an
+/// address can carry other tabs' titles to whoever runs the site, and the site
+/// that would profit is likely to have a tab open.
 public struct TabPlan: Equatable {
 
     public enum Step: Equatable {
@@ -213,13 +214,16 @@ public struct TabPrompt {
         return nil
     }
 
-    /// Whether opening this address without asking is safe: a well-known site,
-    /// a site the user already has pages from, or one named in the request.
+    /// Whether opening this address without asking is safe: it is in the user's
+    /// own words, it is the front page of a well-known site, or it is a page
+    /// they closed earlier. All three compare the whole address, so there is no
+    /// room in it for anything the model was talked into adding.
     private func isExpected(_ address: TabAddress) -> Bool {
-        if TabTopic.isWellKnown(address) { return true }
-        if allTabs.contains(where: { $0.address.host == address.host }) { return true }
-        if saved.contains(where: { $0.tabs.contains { TabAddress($0.url).host == address.host } }) { return true }
-        return request.lowercased().contains(address.host)
+        let typed = address.typed
+        guard !typed.isEmpty else { return false }
+        return request.lowercased().contains(typed)
+            || TabTopic.isWellKnown(domain: typed)
+            || saved.contains { $0.tabs.contains { $0.url == address.url } }
     }
 
     private func tabs(in numbers: [Any]) -> [BrowserTab] {

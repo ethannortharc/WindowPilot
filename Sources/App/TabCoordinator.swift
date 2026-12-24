@@ -23,6 +23,8 @@ final class TabCoordinator {
 
     private var snapshot = TabService.Snapshot(tabs: [], contents: .init())
     private var loadGeneration = 0
+    /// Waiting for the newest reload; an overtaken one hands its share on.
+    private var afterReload: [() -> Void] = []
     private var iconsByURL: [String: NSImage] = [:]
 
     private var question: ClaudeCommand?
@@ -53,11 +55,13 @@ final class TabCoordinator {
         // a tenth of a second later.
         panel.show(on: screen, dimming: settings.dimming, isAIEnabled: settings.isAIEnabled)
         if snapshot.tabs.isEmpty { panel.setStatus(.message("Reading tabs…")) }
+        // Now or never: it must not go out by itself some other day.
+        let request = pendingRequest
+        pendingRequest = nil
         reload { [weak self] in
             guard let self else { return }
             self.panel.setStatus(.idle)
-            if let request = self.pendingRequest {
-                self.pendingRequest = nil
+            if let request {
                 self.ask(request)
             } else {
                 self.sortIfStale()
@@ -70,14 +74,17 @@ final class TabCoordinator {
     private func reload(then completion: (() -> Void)? = nil) {
         loadGeneration += 1
         let generation = loadGeneration
+        if let completion { afterReload.append(completion) }
         browserQueue.async { [service, icons] in
             let result = Result { try service.snapshot() }
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == self.loadGeneration else { return }
+                let completions = self.afterReload
+                self.afterReload = []
                 switch result {
                 case .success(let snapshot):
                     self.apply(snapshot)
-                    completion?()
+                    completions.forEach { $0() }
                 case .failure(let error):
                     self.apply(TabService.Snapshot(tabs: [], contents: self.service.store.load()))
                     self.report(error)
@@ -168,15 +175,20 @@ final class TabCoordinator {
         }
     }
 
-    /// Change something and stay in the overview.
-    private func change(_ message: String? = nil, _ action: @escaping (TabService) throws -> Void) {
+    /// Change something and stay in the overview. `next` runs once that has
+    /// worked and the overview shows it.
+    private func change(
+        _ message: String? = nil, then next: (() -> Void)? = nil, _ action: @escaping (TabService) throws -> Void
+    ) {
         browserQueue.async { [service] in
             let result = Result { try action(service) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.reload {
                     switch result {
-                    case .success: self.panel.setStatus(message.map { .message($0) } ?? .idle)
+                    case .success:
+                        self.panel.setStatus(message.map { .message($0) } ?? .idle)
+                        next?()
                     case .failure(let error): self.report(error)
                     }
                 }
@@ -234,8 +246,8 @@ final class TabCoordinator {
             { [weak self] in
                 self?.panel.mark([])
                 self?.panel.setStatus(.working("Closing…"))
-                self?.change(done) { service in try action(service) }
-                if !rest.isEmpty { self?.carryOut(rest, message: done) }
+                let next = rest.isEmpty ? nil : { [weak self] () -> Void in self?.carryOut(rest, message: done) }
+                self?.change(done, then: next, action)
             }
         }
         switch step {
@@ -256,7 +268,7 @@ final class TabCoordinator {
                 }
             ))
         case .open(let url, _):
-            panel.setStatus(.confirm("Open \(TabAddress(url).redacted)?", action: "Open") { [weak self] in
+            panel.setStatus(.confirm("Open \(TabAddress(url).spelledOut)?", action: "Open") { [weak self] in
                 self?.go { try $0.open(url).window }
             })
         default:
@@ -385,9 +397,10 @@ final class TabCoordinator {
             Claude can sort your tabs into groups and act on requests in your own words. It uses \
             Claude Code on this Mac, with your account.
 
-            Page titles and addresses (without anything after “?”) are sent to Claude. Mail, banking, \
-            incognito tabs and any site you list in Settings are never sent. Claude only suggests: \
-            nothing is closed until you confirm.
+            Page titles and addresses (without anything after “?”) are sent to Claude. Incognito tabs \
+            and the mail and banking sites WindowPilot knows are not. It cannot know them all: list \
+            any other private site in Settings first. Claude only suggests, and nothing is closed \
+            until you confirm.
             """,
             accept: "Turn On"
         ) else { return }

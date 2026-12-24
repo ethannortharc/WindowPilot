@@ -4,7 +4,8 @@ import Foundation
 
 /// What kind of site an address is, judged from the address alone: no network,
 /// no look at the page. The no-AI fallback for grouping, and the source of the
-/// "never show these to a model" default (mail and finance).
+/// "never show these to a model" default (mail and finance). No list knows every
+/// bank, so that default leans towards hiding too much, and the user can add to it.
 public enum TabTopic: String, CaseIterable {
     case work, dev, ai, mail, shopping, media, social, reading, finance, travel
 
@@ -35,29 +36,49 @@ public enum TabTopic: String, CaseIterable {
             return ["extensions", "inspect"].contains(address.host) ? .dev : nil
         }
         guard address.isWeb else { return nil }
-        let host = address.host
-        if isLocal(host) { return .dev }
+        if let topic = sensitiveTopic(of: address) { return topic }
+        if isLocal(address.host) { return .dev }
+        return listed(address) { _ in true } ?? byFirstLabel[address.domain.split(separator: ".").first.map(String.init) ?? ""]
+    }
 
-        let firstSegment = address.path.split(separator: "/").first.map { "/\($0)" } ?? ""
-        var labels = host.split(separator: ".").map(String.init)
+    /// Mail and money, checked before anything else: `mail.notion.so` is mail
+    /// although the rest of notion.so is work.
+    private static func sensitiveTopic(of address: TabAddress) -> TabTopic? {
+        let labels = address.domain.split(separator: ".").map(String.init)
+        let segment = address.path.split(separator: "/").first.map { $0.lowercased() } ?? ""
+        if labels.contains(where: { ($0.hasPrefix("mail") || $0.hasSuffix("mail") || $0 == "owa") && $0 != "dailymail" })
+            || ["mail", "webmail", "owa"].contains(segment) { return .mail }
+        if labels.contains(where: { $0.contains("bank") || $0.contains("creditunion") || $0.hasSuffix("fcu") || bankNames.contains($0) }) {
+            return .finance
+        }
+        return listed(address, where: sensitive.contains)
+    }
+
+    /// The table's answer for the longest matching domain whose topic `accepts`.
+    private static func listed(_ address: TabAddress, where accepts: (TabTopic) -> Bool) -> TabTopic? {
+        let segment = address.path.split(separator: "/").first.map { "/\($0)" } ?? ""
+        var labels = address.domain.split(separator: ".").map(String.init)
         while labels.count >= 2 {
             let domain = labels.joined(separator: ".")
-            if let hit = table[domain + firstSegment] ?? table[domain] { return hit }
+            if let hit = table[domain + segment] ?? table[domain], accepts(hit) { return hit }
             labels.removeFirst()
         }
-        if host.contains("bank") { return .finance }
-        return byFirstLabel[host.split(separator: ".").first.map(String.init) ?? ""]
+        return nil
     }
 
-    /// True when the table itself lists the site (not a guess from its name).
-    public static func isWellKnown(_ address: TabAddress) -> Bool {
-        var labels = address.host.split(separator: ".").map(String.init)
-        while labels.count >= 2 {
-            if table[labels.joined(separator: ".")] != nil { return true }
-            labels.removeFirst()
-        }
-        return ["google.com", "bing.com", "duckduckgo.com", "baidu.com"].contains(address.host)
+    /// True for exactly the domains in the table. Subdomains do not count:
+    /// anyone can have one under github.io.
+    public static func isWellKnown(domain: String) -> Bool {
+        table[domain] != nil || ["google.com", "bing.com", "duckduckgo.com", "baidu.com"].contains(domain)
     }
+
+    /// Banks that use the same name under many countries' domains.
+    private static let bankNames: Set<String> = [
+        "hsbc", "barclays", "santander", "bbva", "ing", "bnpparibas", "societegenerale", "unicredit", "ubs",
+        "citi", "chase", "jpmorgan", "morganstanley", "goldmansachs", "revolut", "monzo", "n26", "lloyds", "natwest",
+        "dbs", "ocbc", "uob", "hangseng", "bochk", "hkbea", "anz", "westpac", "nab", "commbank", "icbc", "ccb", "boc",
+        "abchina", "cmbchina", "paypal", "wise", "binance", "schwab", "fidelity", "vanguard", "interactivebrokers",
+    ]
 
     private static func isLocal(_ host: String) -> Bool {
         let name = host.split(separator: ":").first.map(String.init) ?? host
@@ -127,7 +148,9 @@ public enum TabTopic: String, CaseIterable {
             mail.google.com outlook.live.com outlook.office.com outlook.office365.com outlook.com hotmail.com
             mail.yahoo.com mail.proton.me proton.me fastmail.com mail.zoho.com icloud.com/mail mail.aol.com
             mail.qq.com exmail.qq.com mail.163.com mail.126.com mail.sina.com.cn mail.aliyun.com hey.com
-            superhuman.com
+            superhuman.com outlook.cloud.microsoft qiye.aliyun.com qiye.163.com tuta.com tutanota.com
+            mailbox.org zoho.com/mail gmx.com gmx.net gmx.de web.de posteo.de runbox.com missiveapp.com
+            frontapp.com front.com shortwave.com spikenow.com messagingengine.com
             """),
         (.shopping, """
             amazon.com amazon.cn amazon.co.jp amazon.co.uk amazon.de amazon.ca amazon.fr amazon.com.au
@@ -173,6 +196,20 @@ public enum TabTopic: String, CaseIterable {
             chase.com bankofamerica.com wellsfargo.com citi.com capitalone.com americanexpress.com discover.com
             paypal.com wise.com venmo.com creditkarma.com turbotax.intuit.com irs.gov treasurydirect.gov sec.gov
             fred.stlouisfed.org alipay.com cmbchina.com icbc.com.cn
+            pnc.com truist.com ally.com td.com key.com regions.com mtb.com bmo.com rbc.com rbcroyalbank.com
+            cibc.com scotiaonline.com huntington.com 53.com marcus.com synchrony.com navyfederal.org penfed.org
+            usaa.com sofi.com chime.com current.com varomoney.com cash.app zellepay.com affirm.com klarna.com
+            afterpay.com wealthfront.com betterment.com acorns.com stash.com public.com m1.com tastytrade.com
+            thinkorswim.com merrilledge.com ml.com tdameritrade.com troweprice.com tiaa.org principal.com
+            empower.com netbenefits.com quicken.com ynab.com monarchmoney.com monarch.com copilot.money
+            rocketmoney.com intuit.com hrblock.com freetaxusa.com dashboard.stripe.com checkout.stripe.com
+            billing.stripe.com invoice.stripe.com connect.stripe.com brex.com ramp.com mercury.com
+            squareup.com experian.com equifax.com transunion.com annualcreditreport.com carta.com
+            gemini.com crypto.com bybit.com kucoin.com bitstamp.net gate.io gate.com metamask.io ledger.com
+            longbridge.com longbridgeapp.com futuhk.com itiger.com za.group ccb.com boc.cn abchina.com
+            abchina.com.cn spdb.com.cn cib.com.cn cmbc.com.cn hxb.com.cn pingan.com psbc.com unionpay.com 95516.com
+            tenpay.com pay.weixin.qq.com lu.com antfortune.com htsc.com.cn citics.com gtja.com guosen.com.cn
+            gf.com.cn cmschina.com chinatax.gov.cn
             """),
         (.travel, """
             google.com/maps maps.google.com google.com/travel google.com/flights maps.apple.com amap.com

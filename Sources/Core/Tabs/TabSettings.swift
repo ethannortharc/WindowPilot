@@ -28,9 +28,10 @@ public struct TabSettings {
     /// Model name for the `claude` command.
     public var model: String { defaults.string(forKey: "TabsAIModel") ?? "sonnet" }
 
-    /// Sites the user added to the ones a model never sees.
+    /// Domains the user added to the ones a model never sees, subdomains and
+    /// all ports included.
     public var hiddenSites: [String] {
-        get { defaults.stringArray(forKey: "TabsAIHiddenSites") ?? [] }
+        get { Self.parseSites((defaults.stringArray(forKey: "TabsAIHiddenSites") ?? []).joined(separator: " ")).sites }
         nonmutating set { defaults.set(newValue, forKey: "TabsAIHiddenSites") }
     }
 
@@ -47,10 +48,26 @@ public struct TabSettings {
         let address = tab.address
         guard !tab.isPrivate, address.isWeb else { return false }
         if let topic = TabTopic.of(address), TabTopic.sensitive.contains(topic) { return false }
-        return !hiddenSites.contains { site in
-            let site = TabAddress(TabMatcher.normalize(site.lowercased())).host
-            return !site.isEmpty && (address.host == site || address.host.hasSuffix("." + site))
+        return !hiddenSites.contains { address.domain == $0 || address.domain.hasSuffix("." + $0) }
+    }
+
+    /// Reads a list of sites as people type it: any separator, whole addresses,
+    /// `*.example.com`. What is not a site is returned too: a site the user
+    /// believes hidden and that is not must not go unnoticed.
+    public static func parseSites(_ text: String) -> (sites: [String], unreadable: [String]) {
+        var sites: [String] = [], unreadable: [String] = []
+        for entry in text.split(whereSeparator: { $0.isWhitespace || ",;，；、".contains($0) }).map(String.init) {
+            var name = entry.lowercased()
+            if let scheme = name.range(of: "://") { name = String(name[scheme.upperBound...]) }
+            while name.hasPrefix("*") || name.hasPrefix(".") { name.removeFirst() }
+            let domain = TabAddress("https://" + name).domain
+            let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
+            let isSite = domain == "localhost" || (labels.count >= 2 && labels.allSatisfy { label in
+                !label.isEmpty && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            })
+            if !isSite { unreadable.append(entry) } else if !sites.contains(domain) { sites.append(domain) }
         }
+        return (sites, unreadable)
     }
 
     /// The same rule for a page that is no longer open.

@@ -53,6 +53,8 @@ public struct TabAddress: Equatable {
     public let scheme: String
     /// Lowercased host without a leading `www.` (empty for `about:blank` etc.).
     public let host: String
+    /// `host` without its port.
+    public let domain: String
     public let path: String
     private let query: [URLQueryItem]
     private let fragment: String
@@ -63,6 +65,7 @@ public struct TabAddress: Equatable {
         scheme = parts?.scheme?.lowercased() ?? ""
         var host = parts?.host?.lowercased() ?? ""
         if host.hasPrefix("www.") { host.removeFirst(4) }
+        domain = host
         if let port = parts?.port { host += ":\(port)" }
         self.host = host
         path = parts?.path ?? ""
@@ -71,6 +74,22 @@ public struct TabAddress: Equatable {
     }
 
     public var isWeb: Bool { scheme == "http" || scheme == "https" }
+
+    /// The address as someone would type it: no scheme, `www.` or trailing
+    /// slash, everything else untouched. Empty when it is not a web address.
+    public var typed: String {
+        guard isWeb, let start = url.range(of: "://") else { return "" }
+        var text = url[start.upperBound...]
+        if text.lowercased().hasPrefix("www.") { text = text.dropFirst(4) }
+        while text.hasSuffix("/") { text = text.dropLast() }
+        return text.lowercased()
+    }
+
+    /// The address for a question to the user: nothing in it is left out
+    /// without saying so.
+    public var spelledOut: String {
+        url.count <= 90 ? url : "\(url.prefix(90))… (\(url.count) characters)"
+    }
 
     /// Short human label: the host for web pages, `chrome://settings` style
     /// for the browser's own pages, "Local file" for files.

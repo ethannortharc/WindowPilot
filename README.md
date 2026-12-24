@@ -31,11 +31,11 @@ Turn on **Show Browser Tabs…** from the menu bar icon, then press `Shift+Optio
 
 - **Find:** start typing; Return goes to the best match.
 - **Put away:** the box icon on a group saves its pages and closes them. They wait in the bar at the bottom until you want them back. Tabs closed here can be reopened from **Recently closed**.
-- **Ask Claude (optional):** press **Sort** to group pages by what you are doing, or type a request such as “open the hotel page from yesterday” and press `Command+Return`. A page that is already open is switched to, not opened again. Nothing is closed until you confirm.
+- **Ask Claude (optional):** press **Sort** to group pages by what you are doing, or type a request such as “open the hotel page from yesterday” and press `Command+Return`. A page that is already open is switched to, not opened again. Nothing is closed until you confirm, and an address you did not type yourself is shown to you before it is opened.
 
 Claude requires [Claude Code](https://claude.com/claude-code) on this Mac and uses its existing login. It is off until you turn it on.
 
-Chrome does not tell other apps which profile a tab belongs to, or which Chrome tab group it is in, so the overview cannot show either.
+Chrome does not tell other apps which profile a tab belongs to, or which Chrome tab group it is in, so the overview cannot show either. Installed web apps have their own windows and Dock icons, so they are left out of the overview and never closed from it.
 
 ## Install
 
@@ -77,7 +77,7 @@ windowpilot-cli tabs put-away "Trip" <id> <id> --yes
 windowpilot-cli tabs restore <set id>
 ```
 
-Mail, banking and incognito tabs are left out unless you add `--all`. `close` and `put-away` only list what they would close until you add `--yes`.
+Known mail and banking sites, the sites you hide in Settings, and incognito tabs are left out unless you add `--all`. `close` and `put-away` only list what they would close until you add `--yes`.
 
 The CLI requires Accessibility permission for switching. Its `capture` command also requires Screen Recording permission.
 
@@ -95,7 +95,7 @@ When leaving a full-screen window, WindowPilot may need to take that window out 
 - Optional Sidebar pins are stored locally in Application Support.
 - Browser tabs are read from Google Chrome on this Mac, only while the feature is on. Site icons come from Chrome's local cache; nothing is downloaded.
 - Pages you put away or close in the overview are stored in `~/Library/Application Support/WindowPilot/tabs.json`, readable only by you. Incognito tabs are never stored.
-- If you let Claude help, page titles and addresses without their query part are sent to Claude when it sorts or answers, and it may re-sort in the background when you open the overview. Mail, banking, incognito tabs, local files and the sites you list in Settings are never sent. Claude runs without tools and only returns suggestions.
+- If you let Claude help, page titles and addresses without their query part are sent to Claude when it sorts or answers, and it may re-sort in the background when you open the overview. Incognito tabs, local files, the mail and banking sites WindowPilot knows, and the sites you list in Settings are not sent. No list knows every bank: add yours under **Hide From Claude** if it is a small one. Claude runs without tools and only returns suggestions.
 - Screen Recording is not required when visual previews are not needed.
 
 ## Build from source

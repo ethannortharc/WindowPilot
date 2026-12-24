@@ -3,7 +3,7 @@ import WindowPilotCore
 
 /// `windowpilot-cli tabs …`: the browser-tab operations for terminals and agents.
 ///
-/// Sites hidden from models in the app (mail, banking, the user's own list) are
+/// Sites hidden from models in the app (known mail and banking sites, the user's own list) are
 /// left out here too, and addresses are shortened, unless `--all` is given: the
 /// output of this command usually ends up in some agent's context.
 struct TabsCommand {
@@ -142,7 +142,8 @@ struct TabsCommand {
     private func find(_ ids: [String]) throws -> [BrowserTab] {
         guard !ids.isEmpty else { fail("Give the IDs of the tabs, as shown by 'windowpilot-cli tabs list'.") }
         let tabs = try service.browser.tabs()
-        return ids.map { id in
+        var seen: Set<String> = []
+        return ids.filter { seen.insert($0).inserted }.map { id in
             guard let tab = tabs.first(where: { $0.id == id }) else { fail("No tab with ID \(id). Nothing was closed.") }
             if tab.isWebApp { fail("\(TabBrowserError.isWebApp.message) Nothing was closed.") }
             return tab
@@ -192,7 +193,8 @@ struct TabsCommand {
 
         OPTIONS:
             --json    Machine-readable output (list, search, saved)
-            --all     Include mail, banking, incognito and other hidden sites, and full addresses
+            --all     Include sites hidden from Claude (known mail and banking sites, your own list),
+                      incognito tabs, and full addresses
             --yes     Really close; without it, 'close' and 'put-away' only list what they would close
 
         NOTES:

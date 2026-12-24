@@ -180,8 +180,14 @@ public final class ChromeBridge: TabBrowser {
         let pid = try processID()
         let reply = try send("core", "getd", ["----": Self.property("pbnd", of: Self.object("cwin", id: windowID))], pid)
         guard let bounds = reply.flatMap(Self.rectangle) else { return nil }
+        var owner = pid
+        if try webAppWindows([windowID], pid).contains(windowID) {
+            let url = try strings(Self.property("URL ", of: Self.property("acTa", of: Self.object("cwin", id: windowID))), pid).first
+            guard let app = Self.webAppProcess(showing: TabAddress(url ?? "")) else { return nil }
+            owner = app
+        }
         return Self.match(
-            bounds: bounds, title: title, pid: pid, isWebApp: try !webAppWindows([windowID], pid).isEmpty,
+            bounds: bounds, title: title, pid: owner,
             onScreen: WindowSnapshot.onScreenWindows(), all: WindowSnapshot.allWindows()
         )
     }
@@ -190,16 +196,13 @@ public final class ChromeBridge: TabBrowser {
     /// where it is. Several windows can share a frame (maximized ones do): then
     /// the title decides, then stacking order, since the window was just
     /// brought to the front.
-    ///
-    /// A web app's visible window belongs to the app's own process; Chrome keeps
-    /// an untitled stand-in of the same size, which must not be mistaken for it.
     static func match(
-        bounds: CGRect, title: String, pid: Int32, isWebApp: Bool = false,
+        bounds: CGRect, title: String, pid: Int32,
         onScreen: [WindowSnapshotEntry], all: [WindowSnapshotEntry]
     ) -> WindowInfo? {
         func candidates(_ entries: [WindowSnapshotEntry]) -> [WindowSnapshotEntry] {
             entries.filter {
-                (isWebApp ? $0.pid != pid && !title.isEmpty && $0.title.hasPrefix(title) : $0.pid == pid) && $0.layer == 0
+                $0.pid == pid && $0.layer == 0
                     && abs($0.bounds.minX - bounds.minX) <= 2 && abs($0.bounds.minY - bounds.minY) <= 2
                     && abs($0.bounds.width - bounds.width) <= 2 && abs($0.bounds.height - bounds.height) <= 2
             }
@@ -225,17 +228,35 @@ public final class ChromeBridge: TabBrowser {
     /// The user's Chrome: the main process that was not started on a data
     /// directory of its own and has a window server presence.
     private func processID() throws -> pid_t {
+        let chrome = Self.processes(running: "/Google Chrome.app/Contents/MacOS/Google Chrome").first {
+            Self.accepts(arguments: Self.arguments(of: $0.pid), dataDirectory: dataDirectory)
+        }
+        guard let chrome else { throw TabBrowserError.notRunning }
+        return chrome.pid
+    }
+
+    /// An installed web app draws its window in a small process of its own,
+    /// started from a bundle that names the app's address.
+    private static func webAppProcess(showing address: TabAddress) -> pid_t? {
+        let loader = "/Contents/MacOS/app_mode_loader"
+        return processes(running: loader).first { process in
+            let plist = URL(fileURLWithPath: String(process.path.dropLast(loader.count)))
+                .appendingPathComponent("Contents/Info.plist")
+            let start = NSDictionary(contentsOf: plist)?["CrAppModeShortcutURL"] as? String
+            return start.map { TabAddress($0).host } == address.host
+        }?.pid
+    }
+
+    /// Running processes whose executable path ends in `suffix`, oldest first.
+    private static func processes(running suffix: String) -> [(pid: pid_t, path: String)] {
         var pids = [pid_t](repeating: 0, count: 8192)
         let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
-        for pid in pids.prefix(max(0, count)).sorted() where pid > 0 {
-            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0,
-                  String(cString: path).hasSuffix("/Google Chrome.app/Contents/MacOS/Google Chrome"),
-                  Self.accepts(arguments: Self.arguments(of: pid), dataDirectory: dataDirectory)
-            else { continue }
-            return pid
+        return pids.prefix(max(0, count)).sorted().compactMap { pid in
+            var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+            guard pid > 0, proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+            let path = String(cString: buffer)
+            return path.hasSuffix(suffix) ? (pid, path) : nil
         }
-        throw TabBrowserError.notRunning
     }
 
     static func accepts(arguments: [String], dataDirectory: String?) -> Bool {

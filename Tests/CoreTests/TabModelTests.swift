@@ -189,22 +189,6 @@ final class ChromeBridgeTests: XCTestCase {
     }
 }
 
-final class WebAppWindowTests: XCTestCase {
-
-    func testFindsTheAppsOwnWindowNotChromesStandIn() {
-        let frame = CGRect(x: 0, y: 38, width: 1920, height: 1042)
-        let windows = [
-            WindowSnapshotEntry(id: 1, pid: 9, bounds: frame, layer: 0, title: ""),
-            WindowSnapshotEntry(id: 2, pid: 77, bounds: frame, layer: 0, title: "Mail App"),
-            WindowSnapshotEntry(id: 3, pid: 78, bounds: frame, layer: 0, title: "Unrelated"),
-        ]
-        let found = ChromeBridge.match(bounds: frame, title: "Mail App", pid: 9, isWebApp: true, onScreen: windows, all: windows)
-        XCTAssertEqual(found?.id, 2)
-        XCTAssertEqual(found?.ownerPID, 77)
-        XCTAssertNil(ChromeBridge.match(bounds: frame, title: "", pid: 9, isWebApp: true, onScreen: windows, all: windows))
-    }
-}
-
 final class OverviewLayoutTests: XCTestCase {
 
     func testBoxesNeverOverlapAndStayInside() {

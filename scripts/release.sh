@@ -49,11 +49,9 @@ SOURCE_COMMIT="$(git rev-parse HEAD)"
 NOTES_HTML="${2:-}"
 FEED_URL="${FEED_URL:-https://raw.githubusercontent.com/ethannortharc/WindowPilot/main/appcast.xml}"
 DOWNLOAD_URL_PREFIX="${DOWNLOAD_URL_PREFIX:-https://github.com/ethannortharc/WindowPilot/releases/download/v${VERSION}/}"
-IDENTITY="Developer ID Application: HONGBO ZHOU (SBU743JJ9S)"
 APP="WindowPilot.app"
 DMG="WindowPilot-${VERSION}.dmg"
 ARCHIVE_DIR="release-archive"
-PUBKEY="$(cat scripts/sparkle_public_key.txt)"
 # EdDSA private key: exported file (headless-friendly; Keychain ACL blocks
 # generate_appcast in non-interactive shells). Falls back to Keychain lookup.
 ED_KEY_FILE="${ED_KEY_FILE:-$HOME/.config/windowpilot/sparkle_ed25519_key}"
@@ -99,51 +97,9 @@ if [ ! -x "$TOOLS/generate_appcast" ]; then
   curl -sL "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz" | tar -xJ -C .build/sparkle-dist
 fi
 
-# --- 2. Assemble bundle (updates the existing WindowPilot.app in place;
+# --- 2–4. Assemble, write Info.plist, codesign (shared with preview builds;
 #         Resources/ with the app icon is preserved)
-cp .build/release/WindowPilot "$APP/Contents/MacOS/WindowPilot"
-cp .build/release/windowpilot-cli "$APP/Contents/MacOS/windowpilot-cli"
-FRAMEWORK_SRC=$(find .build/artifacts -type d -name "Sparkle.framework" | head -1)
-[ -n "$FRAMEWORK_SRC" ] || { echo "Sparkle.framework not found in .build/artifacts" >&2; exit 1; }
-rm -rf "$APP/Contents/Frameworks"
-mkdir -p "$APP/Contents/Frameworks"
-cp -R "$FRAMEWORK_SRC" "$APP/Contents/Frameworks/"
-
-# --- 3. Info.plist (regenerated every release — single source of truth)
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDisplayName</key><string>WindowPilot</string>
-    <key>CFBundleExecutable</key><string>WindowPilot</string>
-    <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleIdentifier</key><string>com.windowpilot.app</string>
-    <key>CFBundleName</key><string>WindowPilot</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-    <key>CFBundleVersion</key><string>${VERSION}</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
-    <key>LSUIElement</key><true/>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>NSHumanReadableCopyright</key><string>© 2026 Ethan H.B. Zhou</string>
-    <key>SUFeedURL</key><string>${FEED_URL}</string>
-    <key>SUPublicEDKey</key><string>${PUBKEY}</string>
-    <key>SUEnableAutomaticChecks</key><true/>
-</dict>
-</plist>
-PLIST
-
-# --- 4. Codesign, inner-first (Sparkle helpers must be signed or notarization fails)
-SPARKLE_FW="$APP/Contents/Frameworks/Sparkle.framework"
-codesign --force --options runtime --sign "$IDENTITY" "$SPARKLE_FW/Versions/B/XPCServices/Downloader.xpc"
-codesign --force --options runtime --sign "$IDENTITY" "$SPARKLE_FW/Versions/B/XPCServices/Installer.xpc"
-codesign --force --options runtime --sign "$IDENTITY" "$SPARKLE_FW/Versions/B/Autoupdate"
-codesign --force --options runtime --sign "$IDENTITY" "$SPARKLE_FW/Versions/B/Updater.app"
-codesign --force --options runtime --sign "$IDENTITY" "$SPARKLE_FW"
-codesign --force --options runtime --sign "$IDENTITY" "$APP/Contents/MacOS/windowpilot-cli"
-codesign --force --options runtime --sign "$IDENTITY" "$APP"
-codesign --verify --strict "$APP"
+FEED_URL="$FEED_URL" scripts/assemble.sh "$APP" "$VERSION"
 
 # --- 5. DMG
 rm -f "$DMG"

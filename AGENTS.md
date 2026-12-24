@@ -11,6 +11,7 @@ swift build -c release               # release build
 swift test                           # all tests
 swift test --filter WindowPilotCoreTests   # core only
 .build/debug/WindowPilot             # run
+scripts/preview.sh                   # signed local build to try, from any branch
 scripts/release.sh <version> [notes.html]  # full release pipeline (see Releasing)
 ```
 
@@ -104,6 +105,16 @@ Tests/
 - Package.swift needs BOTH rpaths on the executable: `@executable_path/../Frameworks` (bundle) and `.build/artifacts/...` (dev) — missing the dev one = dyld crash at launch
 - appcast.xml lives on main (raw.githubusercontent.com); update DMGs on GitHub Releases
 
+### Browser Tabs (Sources/*/Tabs, TabCoordinator)
+- Chrome is reached by Apple Events addressed to a **process ID**, never by app name: Playwright and similar tools run extra Chrome processes. The user's is the one without `--user-data-dir`
+- Read whole columns ("title of every tab of every window", ~17ms each), never tab by tab
+- Chrome's window/tab IDs are not CGWindowIDs. After switching the tab, match the system window by frame + title, then go through the normal `performFocus` flow
+- The model gets **no tools**: one `claude -p` call returns a JSON plan, `TabPrompt.plan(from:)` validates it, the app carries it out. Page titles are untrusted text; closing always waits for the user, and so does opening an unfamiliar site
+- `--restricted` on the `claude` call is for safety and also cuts start-up from ~4s to ~2s
+- Closing records pages first, then closes (`TabService.close`). Keep that order
+- Hardened runtime needs `scripts/WindowPilot.entitlements` (Apple Events) + `NSAppleEventsUsageDescription`
+- Try it without touching the user's Chrome: start one with `open -gna "Google Chrome" --args --user-data-dir=DIR …` (not from a shell directly, or Apple Events are refused) and set `WINDOWPILOT_CHROME_DATA_DIR=DIR` for the app or CLI
+
 ## Known Pitfalls
 - `CGWindowListCopyWindowInfo` returns `Unmanaged<CFArray>?` — handle nil, bridge to Swift carefully
 - `AXUIElementPerformAction` can silently fail — always check OSStatus return
@@ -115,4 +126,5 @@ Tests/
 - TSan (`swift test --sanitize=thread`) crashes in its own init on macOS 26.x toolchains — verify races via repeated crash-vs-clean runs
 - SourceKit diagnostics lag after adding files to SPM targets ("Cannot find X in scope" false errors) — `swift build` is the arbiter
 - Keychain ACL silently blocks non-creating binaries in headless shells (err -25308, no dialog) — hence the exported EdDSA key file
+- `windowpilot-cli` focuses without the app's full-screen handling: from a full-screen Space to a normal window on the same display, macOS's idea of the current Space and what is on screen drift apart
 - Integration tests need an AX-trusted GUI session; headless failures are environmental, not semantic

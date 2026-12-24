@@ -97,6 +97,16 @@ final class TabServiceTests: TabStoreTestCase {
         XCTAssertEqual(browser.open.count, 2)
     }
 
+    func testWebAppsAreSwitchedToButNeverListedOrClosed() throws {
+        let app = makeTab("app", "https://board.example/", isWebApp: true)
+        let (service, browser) = service([app, makeTab("1", "https://a.example")])
+        XCTAssertEqual(try service.snapshot().tabs.map(\.id), ["1"])
+        XCTAssertEqual(try service.open("board.example").result, .switched(app))
+        XCTAssertThrowsError(try service.close([app], as: .closed, name: "X"))
+        XCTAssertEqual(browser.open.count, 2)
+        XCTAssertTrue(store.load().sets.isEmpty)
+    }
+
     func testPagesAreRecordedBeforeAnythingCloses() throws {
         let (service, browser) = service([makeTab("1", "https://a.example"), makeTab("2", "https://b.example")])
         var recorded: [Int] = []

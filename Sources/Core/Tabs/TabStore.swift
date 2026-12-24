@@ -70,7 +70,11 @@ public final class TabStore {
     public init(fileURL: URL) { self.fileURL = fileURL }
 
     public static func defaultFileURL() -> URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // A test browser keeps its memory with itself, apart from the user's.
+        if let own = ProcessInfo.processInfo.environment[ChromeBridge.dataDirectoryVariable] {
+            return URL(fileURLWithPath: own).appendingPathComponent("windowpilot-tabs.json")
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("WindowPilot/tabs.json")
     }
 

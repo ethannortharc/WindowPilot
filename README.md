@@ -25,6 +25,18 @@ WindowPilot takes a recognition-first approach: show the windows themselves, the
 
 The main navigator is a non-activating AppKit panel, so the app you are working in remains active while you browse.
 
+## Browser tabs
+
+Turn on **Show Browser Tabs…** from the menu bar icon, then press `Shift+Option+Space`: every page open in Google Chrome is spread over your desktop in groups, with the desktop still visible behind. Click a page to go to it.
+
+- **Find:** start typing; Return goes to the best match.
+- **Put away:** the box icon on a group saves its pages and closes them. They wait in the bar at the bottom until you want them back. Tabs closed here can be reopened from **Recently closed**.
+- **Ask Claude (optional):** press **Sort** to group pages by what you are doing, or type a request such as “open the hotel page from yesterday” and press `Command+Return`. A page that is already open is switched to, not opened again. Nothing is closed until you confirm.
+
+Claude requires [Claude Code](https://claude.com/claude-code) on this Mac and uses its existing login. It is off until you turn it on.
+
+Chrome does not tell other apps which profile a tab belongs to, or which Chrome tab group it is in, so the overview cannot show either.
+
 ## Install
 
 Download the signed and notarized DMG from [GitHub Releases](https://github.com/ethannortharc/WindowPilot/releases/latest).
@@ -55,6 +67,18 @@ windowpilot-cli focus --id 257
 windowpilot-cli capture 257 screenshot.png
 ```
 
+Google Chrome tabs work the same way, which makes them available to coding agents too:
+
+```bash
+windowpilot-cli tabs                         # list, by group
+windowpilot-cli tabs search "hotel" --json
+windowpilot-cli tabs open github.com         # switches if it is already open
+windowpilot-cli tabs put-away "Trip" <id> <id> --yes
+windowpilot-cli tabs restore <set id>
+```
+
+Mail, banking and incognito tabs are left out unless you add `--all`. `close` and `put-away` only list what they would close until you add `--yes`.
+
 The CLI requires Accessibility permission for switching. Its `capture` command also requires Screen Recording permission.
 
 ## Full-screen windows and Spaces
@@ -69,6 +93,9 @@ When leaving a full-screen window, WindowPilot may need to take that window out 
 - Recent-window activity is session-only and is not persisted.
 - Screenshot previews use a bounded in-memory cache.
 - Optional Sidebar pins are stored locally in Application Support.
+- Browser tabs are read from Google Chrome on this Mac, only while the feature is on. Site icons come from Chrome's local cache; nothing is downloaded.
+- Pages you put away or close in the overview are stored in `~/Library/Application Support/WindowPilot/tabs.json`, readable only by you. Incognito tabs are never stored.
+- If you let Claude help, page titles and addresses without their query part are sent to Claude when it sorts or answers, and it may re-sort in the background when you open the overview. Mail, banking, incognito tabs, local files and the sites you list in Settings are never sent. Claude runs without tools and only returns suggestions.
 - Screen Recording is not required when visual previews are not needed.
 
 ## Build from source
@@ -96,6 +123,7 @@ swift build -c release
 | **AppKit UI** | Non-activating navigator, Recent grid, All Windows tree, carousel, sidebar, and preferences |
 | **Core Graphics** | Fast window enumeration and optional screenshot capture |
 | **Accessibility APIs** | Focus, raise, minimize, and close actions |
+| **Apple Events** | Reading and switching Google Chrome tabs |
 | **WindowPilotCore** | Search, ranking, pinning, caching, snapshots, and focus logic shared with the CLI |
 | **Sparkle** | Signed in-app updates for release builds |
 

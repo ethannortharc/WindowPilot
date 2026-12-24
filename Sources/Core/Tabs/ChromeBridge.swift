@@ -31,6 +31,7 @@ public enum TabBrowserError: Error, Equatable {
     case timedOut
     /// The tab or window no longer exists.
     case gone
+    case isWebApp
     case failed(Int)
 
     init(status: Int) {
@@ -50,6 +51,7 @@ public enum TabBrowserError: Error, Equatable {
             return "Allow control of Google Chrome in System Settings → Privacy & Security → Automation."
         case .timedOut: return "Google Chrome didn't answer. Try again."
         case .gone: return "That tab is no longer open."
+        case .isWebApp: return "That page is an installed app. Quit it yourself if you want it closed."
         case .failed(let status): return "Google Chrome reported an error (\(status))."
         }
     }
@@ -101,6 +103,7 @@ public final class ChromeBridge: TabBrowser {
             guard !windowIDs.isEmpty else { return [] }
             let modes = try strings(Self.property("mode", of: Self.everyWindow), pid)
             let active = try strings(Self.property("acTI", of: Self.everyWindow), pid)
+            let webApps = try webAppWindows(windowIDs, pid)
             let ids = try table(Self.property("ID  ", of: everyTab), pid)
             let titles = try table(Self.property("pnam", of: everyTab), pid)
             let urls = try table(Self.property("URL ", of: everyTab), pid)
@@ -116,7 +119,8 @@ public final class ChromeBridge: TabBrowser {
                     BrowserTab(
                         id: ids[w][t], windowID: windowIDs[w], index: t + 1,
                         title: titles[w][t], url: urls[w][t],
-                        isActive: Int(active[w]) == t + 1, isPrivate: modes[w] == "incognito"
+                        isActive: Int(active[w]) == t + 1, isPrivate: modes[w] == "incognito",
+                        isWebApp: webApps.contains(windowIDs[w])
                     )
                 }
             }
@@ -147,7 +151,8 @@ public final class ChromeBridge: TabBrowser {
         let pid = try processID()
         let ids = try strings(Self.property("ID  ", of: Self.everyWindow), pid)
         let modes = ids.isEmpty ? [] : try strings(Self.property("mode", of: Self.everyWindow), pid)
-        let normal = zip(ids, modes).filter { $0.1 != "incognito" }.map(\.0)
+        let webApps = ids.isEmpty ? [] : try webAppWindows(ids, pid)
+        let normal = zip(ids, modes).filter { $0.1 != "incognito" && !webApps.contains($0.0) }.map(\.0)
 
         if let target = windowID.flatMap({ normal.contains($0) ? $0 : nil }) ?? normal.first {
             let properties = Descriptor.record()
@@ -176,7 +181,7 @@ public final class ChromeBridge: TabBrowser {
         let reply = try send("core", "getd", ["----": Self.property("pbnd", of: Self.object("cwin", id: windowID))], pid)
         guard let bounds = reply.flatMap(Self.rectangle) else { return nil }
         return Self.match(
-            bounds: bounds, title: title, pid: pid,
+            bounds: bounds, title: title, pid: pid, isWebApp: try !webAppWindows([windowID], pid).isEmpty,
             onScreen: WindowSnapshot.onScreenWindows(), all: WindowSnapshot.allWindows()
         )
     }
@@ -185,20 +190,34 @@ public final class ChromeBridge: TabBrowser {
     /// where it is. Several windows can share a frame (maximized ones do): then
     /// the title decides, then stacking order, since the window was just
     /// brought to the front.
+    ///
+    /// A web app's visible window belongs to the app's own process; Chrome keeps
+    /// an untitled stand-in of the same size, which must not be mistaken for it.
     static func match(
-        bounds: CGRect, title: String, pid: Int32,
+        bounds: CGRect, title: String, pid: Int32, isWebApp: Bool = false,
         onScreen: [WindowSnapshotEntry], all: [WindowSnapshotEntry]
     ) -> WindowInfo? {
         func candidates(_ entries: [WindowSnapshotEntry]) -> [WindowSnapshotEntry] {
             entries.filter {
-                $0.pid == pid && $0.layer == 0
+                (isWebApp ? $0.pid != pid && !title.isEmpty && $0.title.hasPrefix(title) : $0.pid == pid) && $0.layer == 0
                     && abs($0.bounds.minX - bounds.minX) <= 2 && abs($0.bounds.minY - bounds.minY) <= 2
                     && abs($0.bounds.width - bounds.width) <= 2 && abs($0.bounds.height - bounds.height) <= 2
             }
         }
         let found = candidates(onScreen) + candidates(all)
         let best = found.first { !title.isEmpty && $0.title.hasPrefix(title) } ?? found.first
-        return best.map { WindowInfo(id: $0.id, ownerPID: pid, title: $0.title, bounds: $0.bounds) }
+        return best.map { WindowInfo(id: $0.id, ownerPID: $0.pid, title: $0.title, bounds: $0.bounds) }
+    }
+
+    /// Which of these windows are installed web apps. Chrome does not say so;
+    /// what gives them away is that another process draws them, so Chrome's own
+    /// (stand-in) window has no name and cannot be closed by its title bar.
+    private func webAppWindows(_ ids: [String], _ pid: pid_t) throws -> Set<String> {
+        let all = try strings(Self.property("ID  ", of: Self.everyWindow), pid)
+        let closeable = try strings(Self.property("hclb", of: Self.everyWindow), pid)
+        let names = try strings(Self.property("pnam", of: Self.everyWindow), pid)
+        guard all.count == closeable.count, all.count == names.count else { throw TabBrowserError.timedOut }
+        return Set(all.indices.filter { closeable[$0] == "false" && names[$0].isEmpty }.map { all[$0] }).intersection(ids)
     }
 
     // MARK: Process

@@ -3,9 +3,9 @@ import XCTest
 
 func makeTab(
     _ id: String, _ url: String, title: String? = nil, window: String = "w1",
-    active: Bool = false, isPrivate: Bool = false
+    active: Bool = false, isPrivate: Bool = false, isWebApp: Bool = false
 ) -> BrowserTab {
-    BrowserTab(id: id, windowID: window, index: 1, title: title ?? "Page \(id)", url: url, isActive: active, isPrivate: isPrivate)
+    BrowserTab(id: id, windowID: window, index: 1, title: title ?? "Page \(id)", url: url, isActive: active, isPrivate: isPrivate, isWebApp: isWebApp)
 }
 
 final class TabAddressTests: XCTestCase {
@@ -186,6 +186,22 @@ final class ChromeBridgeTests: XCTestCase {
         XCTAssertEqual(match("Kyoto hotels"), 2)
         XCTAssertEqual(match("Something else"), 1)
         XCTAssertNil(ChromeBridge.match(bounds: .init(x: 5, y: 5, width: 9, height: 9), title: "", pid: 9, onScreen: windows, all: windows))
+    }
+}
+
+final class WebAppWindowTests: XCTestCase {
+
+    func testFindsTheAppsOwnWindowNotChromesStandIn() {
+        let frame = CGRect(x: 0, y: 38, width: 1920, height: 1042)
+        let windows = [
+            WindowSnapshotEntry(id: 1, pid: 9, bounds: frame, layer: 0, title: ""),
+            WindowSnapshotEntry(id: 2, pid: 77, bounds: frame, layer: 0, title: "Mail App"),
+            WindowSnapshotEntry(id: 3, pid: 78, bounds: frame, layer: 0, title: "Unrelated"),
+        ]
+        let found = ChromeBridge.match(bounds: frame, title: "Mail App", pid: 9, isWebApp: true, onScreen: windows, all: windows)
+        XCTAssertEqual(found?.id, 2)
+        XCTAssertEqual(found?.ownerPID, 77)
+        XCTAssertNil(ChromeBridge.match(bounds: frame, title: "", pid: 9, isWebApp: true, onScreen: windows, all: windows))
     }
 }
 

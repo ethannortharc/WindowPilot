@@ -20,7 +20,9 @@ public final class TabService {
         public let groups: [TabGroup]
         public let contents: TabStore.Contents
 
+        /// Web apps are left out: see BrowserTab.isWebApp.
         public init(tabs: [BrowserTab], contents: TabStore.Contents) {
+            let tabs = tabs.filter { !$0.isWebApp }
             self.tabs = tabs
             self.contents = contents
             groups = TabGrouper.arrange(tabs, remembered: contents.grouping)
@@ -74,6 +76,7 @@ public final class TabService {
         var failure: Error?
         for tab in tabs {
             do {
+                guard !tab.isWebApp else { throw TabBrowserError.isWebApp }
                 try browser.close(tab)
                 closed.insert(tab.id)
             } catch TabBrowserError.gone {

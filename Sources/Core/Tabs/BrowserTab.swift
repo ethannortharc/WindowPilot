@@ -16,10 +16,14 @@ public struct BrowserTab: Identifiable, Equatable {
     public let isActive: Bool
     /// Incognito. Never sent to a model and never written to disk.
     public let isPrivate: Bool
+    /// The window of an installed web app. It has its own Dock icon and is an
+    /// app to the user, not a tab: it can be switched to when its page is asked
+    /// for, but is never listed, grouped or closed here.
+    public let isWebApp: Bool
 
     public init(
         id: String, windowID: String, index: Int, title: String, url: String,
-        isActive: Bool = false, isPrivate: Bool = false
+        isActive: Bool = false, isPrivate: Bool = false, isWebApp: Bool = false
     ) {
         self.id = id
         self.windowID = windowID
@@ -28,6 +32,7 @@ public struct BrowserTab: Identifiable, Equatable {
         self.url = url
         self.isActive = isActive
         self.isPrivate = isPrivate
+        self.isWebApp = isWebApp
     }
 
     public var address: TabAddress { TabAddress(url) }

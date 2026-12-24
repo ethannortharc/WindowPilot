@@ -8,7 +8,7 @@ final class OverviewSearchField: NSTextField, NSTextFieldDelegate {
 
     enum Key { case up, down, left, right, enter, escape }
 
-    var onChange: ((String) -> Void)?
+    var onChange: (() -> Void)?
     /// Returns false to let the field handle the key itself.
     var onKey: ((Key) -> Bool)?
 
@@ -21,11 +21,63 @@ final class OverviewSearchField: NSTextField, NSTextFieldDelegate {
         usesSingleLineMode = true
         cell?.isScrollable = true
         delegate = self
+        // Text being composed is not announced as a change of the field; only
+        // the storage underneath tells.
+        storageObserver = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: nil, queue: nil
+        ) { [weak self] notification in
+            guard let self, let editor = self.currentEditor() as? NSTextView,
+                  notification.object as? NSTextStorage === editor.textStorage else { return }
+            // The storage is still in the middle of its edit.
+            DispatchQueue.main.async { [weak self] in self?.reportChange() }
+        }
     }
+
+    deinit { storageObserver.map(NotificationCenter.default.removeObserver) }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func controlTextDidChange(_ notification: Notification) { onChange?(stringValue) }
+    // MARK: Input methods
+    //
+    // While a Chinese or Japanese input method is composing, the field holds
+    // letters that are not text yet ("jing'du" on the way to 京都). They may
+    // guide the search, but nothing may be asked or cleared on their account.
+
+    private var lastReported = ""
+    private var storageObserver: NSObjectProtocol?
+
+    var isComposing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() ?? false }
+
+    /// The text to search for: letters still being composed count, without the
+    /// syllable marks the input method puts between them.
+    var query: String {
+        guard let editor = currentEditor() as? NSTextView, editor.hasMarkedText() else { return stringValue }
+        let text = editor.string as NSString
+        let marked = editor.markedRange()
+        let letters = text.substring(with: marked).filter { $0 != "'" && $0 != "’" && $0 != " " }
+        return text.replacingCharacters(in: marked, with: letters)
+    }
+
+    /// Empties the field without reporting a change.
+    func clear() {
+        if let editor = currentEditor() as? NSTextView, editor.hasMarkedText() {
+            // Otherwise the input method puts its letters back afterwards.
+            editor.inputContext?.discardMarkedText()
+            editor.unmarkText()
+        }
+        lastReported = ""
+        stringValue = ""
+    }
+
+    func controlTextDidChange(_ notification: Notification) { reportChange() }
+
+    private func reportChange() {
+        // Clearing the field, or an input method winding down, notifies about
+        // text the user did not type.
+        guard query != lastReported else { return }
+        lastReported = query
+        onChange?()
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {

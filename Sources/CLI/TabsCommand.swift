@@ -144,6 +144,7 @@ struct TabsCommand {
         let tabs = try service.browser.tabs()
         return ids.map { id in
             guard let tab = tabs.first(where: { $0.id == id }) else { fail("No tab with ID \(id). Nothing was closed.") }
+            if tab.isWebApp { fail("\(TabBrowserError.isWebApp.message) Nothing was closed.") }
             return tab
         }
     }

@@ -104,7 +104,7 @@ public final class TabOverviewPanel: NSPanel {
             top: full.maxY - usable.maxY, left: usable.minX - full.minX,
             bottom: usable.minY - full.minY, right: full.maxX - usable.maxX
         )
-        searchField.stringValue = ""
+        searchField.clear()
         marked = []
         selectedID = nil
         status = .idle
@@ -148,8 +148,8 @@ public final class TabOverviewPanel: NSPanel {
 
     /// Point out tabs: the rest fade back. Empty to clear.
     public func mark(_ tabs: [BrowserTab]) {
+        searchField.clear()
         marked = Set(tabs.map(\.id))
-        searchField.stringValue = ""
         matches = []
         selectedID = tabs.first?.id
         refreshRows()
@@ -173,7 +173,7 @@ public final class TabOverviewPanel: NSPanel {
         searchIcon.contentTintColor = .secondaryLabelColor
         searchField.placeholderString = "Find a page, or say what you want"
         searchField.setAccessibilityLabel("Find a page, or say what you want")
-        searchField.onChange = { [weak self] _ in self?.queryChanged() }
+        searchField.onChange = { [weak self] in self?.queryChanged() }
         searchField.onKey = { [weak self] key in self?.handle(key) ?? false }
         sortButton.handler = { [weak self] in self?.onSort?() }
         sortButton.toolTip = "Let Claude arrange all tabs into groups"
@@ -278,8 +278,7 @@ public final class TabOverviewPanel: NSPanel {
 
         switch status {
         case .idle:
-            let query = searchField.stringValue.trimmingCharacters(in: .whitespaces)
-            if query.isEmpty {
+            if !isFiltering {
                 let tabs = content.tabCount, groups = content.groups.count
                 statusStack.addArrangedSubview(label(
                     tabs == 0 ? "No open tabs"
@@ -352,10 +351,16 @@ public final class TabOverviewPanel: NSPanel {
 
     // MARK: Query and selection
 
+    /// Whether the text narrows down what is shown. Half-composed letters that
+    /// match nothing do not: they are probably on their way to other characters.
+    private var isFiltering: Bool {
+        let hasQuery = !searchField.query.trimmingCharacters(in: .whitespaces).isEmpty
+        return hasQuery && !(matches.isEmpty && searchField.isComposing)
+    }
+
     private func queryChanged(resettingSelection: Bool = true) {
-        let query = searchField.stringValue
-        matches = TabSearch.rank(content.groups, query: query)
-        let isTyping = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        matches = TabSearch.rank(content.groups, query: searchField.query)
+        let isTyping = isFiltering
         if resettingSelection {
             // Typing replaces whatever an earlier answer pointed out.
             if isTyping { marked = [] }
@@ -373,7 +378,7 @@ public final class TabOverviewPanel: NSPanel {
     }
 
     private func refreshRows() {
-        let isTyping = !searchField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        let isTyping = isFiltering
         let matching = Set(matches.map(\.id))
         for row in rows {
             if isTyping {
@@ -449,7 +454,7 @@ public final class TabOverviewPanel: NSPanel {
         default: break
         }
         if !searchField.stringValue.isEmpty {
-            searchField.stringValue = ""
+            searchField.clear()
             queryChanged()
         } else if !marked.isEmpty {
             marked = []
@@ -471,7 +476,7 @@ public final class TabOverviewPanel: NSPanel {
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         guard flags == .command else { return super.performKeyEquivalent(with: event) }
-        if event.keyCode == 36 || event.keyCode == 76 { ask(); return true }
+        if event.keyCode == 36 || event.keyCode == 76, !searchField.isComposing { ask(); return true }
         // The app has no Edit menu, which is what normally provides these.
         let action: Selector
         switch event.charactersIgnoringModifiers {

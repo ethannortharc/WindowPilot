@@ -102,8 +102,17 @@ fi
 FEED_URL="$FEED_URL" scripts/assemble.sh "$APP" "$VERSION"
 
 # --- 5. DMG
+# Not `hdiutil create -srcfolder`: its unmount fails with "Resource busy" as
+# long as any iOS simulator runs, since they ask macOS to keep every volume.
 rm -f "$DMG"
-hdiutil create -volname "WindowPilot" -srcfolder "$APP" -ov -format UDZO "$DMG"
+STAGE="$(mktemp -d)"
+hdiutil create -quiet -volname "WindowPilot" -fs HFS+ -size "$(( $(du -sm "$APP" | cut -f1) * 2 + 20 ))m" "$STAGE/image.dmg"
+hdiutil attach -quiet -nobrowse -mountpoint "$STAGE/volume" "$STAGE/image.dmg"
+ditto "$APP" "$STAGE/volume/$(basename "$APP")"
+sync
+hdiutil detach -quiet "$STAGE/volume" || hdiutil detach -quiet -force "$STAGE/volume"
+hdiutil convert -quiet "$STAGE/image.dmg" -format UDZO -o "$DMG"
+rm -rf "$STAGE"
 
 # --- 6. Notarize + staple
 if [ "${SKIP_NOTARIZE:-0}" != "1" ]; then

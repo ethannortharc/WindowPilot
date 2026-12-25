@@ -40,6 +40,18 @@ final class HotkeyManager {
         }
     }
 
+    /// Turns the app overview's shortcut on when it is opened from the menu,
+    /// unless the user has switched it off.
+    /// - Returns: what the user should know about it, if anything.
+    func offerAppsShortcut() -> String? {
+        guard UserDefaults.standard.object(forKey: "appsShortcutActive") == nil else { return nil }
+        // The second to register a combination never hears of it.
+        let taken = [panelCombo, carouselCombo] + (isTabsShortcutActive ? [tabsCombo] : [])
+        guard !taken.contains(appsCombo) else { return "Choose a shortcut for this in Settings" }
+        isAppsShortcutActive = true
+        return "Next time, press \(appsShortcutDisplay)"
+    }
+
     private let onToggle: () -> Void
     private let onCarousel: () -> Void
     private let onTabs: () -> Void

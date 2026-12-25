@@ -118,7 +118,7 @@ Tests/
 ### App Overview (Sources/*/Apps, AppCoordinator) and the shared OverviewPanel
 - `OverviewPanel` / `OverviewItemView` (Sources/UI/Overview) hold what the tab and app overviews share: panel recipe, search field, keys, layout. A change there needs both overviews tried
 - `WindowEnumerator.enumerateConcurrently` asks all apps at once: ~75ms with real answers, against ~330ms for `enumerate`, whose 10ms limit makes results vary from run to run. Only the app overview uses it so far
-- Apps leave windows on desktops that are not showing out of their AX window list. Titled + placed by CGS on such a desktop = real; no Space at all = ghost (background tabs of a tabbed window, bubbles)
+- Apps leave windows on desktops that are not showing out of their AX window list. Titled + placed by CGS on such a desktop = real; no Space at all = ghost (background tabs of a tabbed window, bubbles). Without Screen Recording there are no titles: then `DesktopMap.remoteWindow` asks the app whether it is a window
 - Get to another desktop with `DesktopMap.slide(to:)` before `performFocus`: raising the window and making its app frontmost lets macOS slide there and leaves full-screen windows alone. The raise matters when the app also has a window in sight (frontmost alone then goes nowhere), and needs an element made from a remote token, because the app does not list that window. `performFocus` by itself ends up taking them out of full screen, because its simulated Ctrl+Arrow lacks the fn flag arrow shortcuts require (seen on macOS 26.5)
 - Icons are drawn ahead of time (`AppIcon.prepare`): the first request for an icon returns an empty frame that is filled in seconds later
 - The order of boxes and rows must not depend on recency or titles: the user reaches for places

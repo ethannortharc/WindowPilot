@@ -62,20 +62,25 @@ public struct DesktopMap: Equatable {
     /// not go.
     ///
     /// Blocks: not for the main thread.
-    public static func slide(to window: WindowInfo) {
+    ///
+    /// - Parameter isWanted: asked before each step, so that a window picked
+    ///   in the meantime does not lose the focus to this one.
+    public static func slide(to window: WindowInfo, while isWanted: () -> Bool) {
         func isThere() -> Bool {
             var map = read()
             return map.place(window.id)?.isCurrent ?? true
         }
-        guard !isThere() else { return }
+        guard isWanted(), !isThere() else { return }
         // Without this, macOS stays where it is when the app also has a window
         // on a desktop that is showing.
-        if let element = remoteWindow(window.id, of: window.ownerPID) {
-            AXUIElementPerformAction(element, kAXRaiseAction as CFString)
-        }
+        let element = remoteWindow(window.id, of: window.ownerPID)
+        guard isWanted() else { return }
+        if let element { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
         let app = AXUIElementCreateApplication(window.ownerPID)
         AXUIElementSetMessagingTimeout(app, 0.5)
         AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, true as CFTypeRef)
+        // Also when no longer wanted: macOS cannot be stopped halfway, and until
+        // it arrives the next one could not tell where it is.
         let deadline = Date().addingTimeInterval(0.8)
         while !isThere(), Date() < deadline { usleep(20_000) }
     }
@@ -83,7 +88,7 @@ public struct DesktopMap: Equatable {
     /// A window on a desktop that is not showing. Apps leave those out of their
     /// window list, but answer for them when asked by element number. Numbers
     /// are handed out in order, so windows tend to have low ones.
-    private static func remoteWindow(_ id: UInt32, of pid: pid_t) -> AXUIElement? {
+    static func remoteWindow(_ id: UInt32, of pid: pid_t) -> AXUIElement? {
         // Process, zero, "coco", element number.
         var token = withUnsafeBytes(of: pid) { Data($0) } + Data(count: 4)
         token += withUnsafeBytes(of: Int32(0x636f_636f)) { Data($0) }

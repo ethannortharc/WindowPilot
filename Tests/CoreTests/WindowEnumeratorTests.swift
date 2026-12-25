@@ -345,6 +345,13 @@ final class OffScreenEnumerationTests: XCTestCase {
         WindowEnumerator.detectMinimized(
             &entries, offScreenIDs: [910, 911, 912], isElsewhere: { $0 != 912 }, axWindows: { _ in [] })
         XCTAssertEqual(entries.map(\.tag), ["", "✕", "✕"])
+
+        // Without Screen Recording nothing is titled, and the app's word counts.
+        entries = [910, 911].map { (cgEntry(id: $0, pid: 9001, ownerName: "Player", name: nil), "") }
+        WindowEnumerator.detectMinimized(
+            &entries, offScreenIDs: [910, 911], isElsewhere: { _ in true },
+            isWindow: { id, _ in id == 910 }, axWindows: { _ in [] })
+        XCTAssertEqual(entries.map(\.tag), ["", "✕"])
     }
 
     // Case 5: AX succeeds and reports the window minimized → ○.

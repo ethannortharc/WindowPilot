@@ -69,18 +69,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         startActivityTracking()
 
-        let beginFocus: () -> (WindowInfo) -> Void = { [weak self] in
-            guard let self else { return { _ in } }
-            let gen = self.beginFocusRequest()
-            return { [weak self] window in
-                guard let self, !self.focusSuperseded(gen) else { return }
-                self.performFocus(window, generation: gen)
+        let beginFocus: () -> FocusRequest = { [weak self] in
+            let gen = self?.beginFocusRequest() ?? 0
+            let isCurrent = { [weak self] in self.map { !$0.focusSuperseded(gen) } ?? false }
+            return FocusRequest(isCurrent: isCurrent) { [weak self] window in
+                guard isCurrent() else { return }
+                self?.performFocus(window, generation: gen)
             }
         }
-        tabs = TabCoordinator(beginFocus: beginFocus)
+        tabs = TabCoordinator(beginFocus: { beginFocus().focus })
         apps = AppCoordinator(beginFocus: beginFocus, recentWindows: { [tracker] in
             tracker.recentWindows(limit: 100).map(\.id)
-        })
+        }, onAllowTitles: { [weak self] in self?.requestScreenRecording() })
 
         hotkeyManager = HotkeyManager(
             isTabsShortcutActive: TabSettings().isEnabled,
@@ -688,6 +688,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Panel Wiring
 
+    private func requestScreenRecording() {
+        screenRecordingRequested = true
+        hasScreenRecording = Permissions.requestScreenRecording()
+        panel.updateScreenRecordingPermission(hasScreenRecording)
+    }
+
     private func wirePanel() {
         panel.onWindowSelected = { [weak self] windowInfo in
             guard let self else { return }
@@ -697,11 +703,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // still ungranted), then resync local + panel state. If
                 // still missing, bail out — the existing placeholder UI
                 // (PreviewView.hasScreenRecordingPermission) covers it.
-                if !self.screenRecordingRequested {
-                    self.screenRecordingRequested = true
-                    self.hasScreenRecording = Permissions.requestScreenRecording()
-                    self.panel.updateScreenRecordingPermission(self.hasScreenRecording)
-                }
+                if !self.screenRecordingRequested { self.requestScreenRecording() }
                 guard self.hasScreenRecording else { return }
             }
             self.previewGeneration &+= 1
@@ -1312,10 +1314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func appsAction() {
-        // Whoever has found it in the menu wants the shortcut next time.
-        let isNew = !hotkeyManager.isAppsShortcutActive
-        hotkeyManager.isAppsShortcutActive = true
-        toggleApps(hint: isNew ? "Next time, press \(hotkeyManager.appsShortcutDisplay)" : nil)
+        toggleApps(hint: hotkeyManager.offerAppsShortcut())
     }
 
     @objc private func installCLIToolAction() {

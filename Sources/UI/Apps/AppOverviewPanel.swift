@@ -15,16 +15,23 @@ public final class AppOverviewPanel: OverviewPanel {
         public var closed: [AppEntry]
         /// Window IDs, last used first.
         public var recent: [UInt32]
+        /// Whether macOS lets us read window titles.
+        public var hasTitles: Bool
 
-        public init(groups: [AppGroup] = [], favorites: [AppEntry] = [], closed: [AppEntry] = [], recent: [UInt32] = []) {
+        public init(
+            groups: [AppGroup] = [], favorites: [AppEntry] = [], closed: [AppEntry] = [], recent: [UInt32] = [],
+            hasTitles: Bool = true
+        ) {
             self.groups = groups
             self.favorites = favorites
             self.closed = closed
             self.recent = recent
+            self.hasTitles = hasTitles
         }
     }
 
     public var onOpen: ((AppEntry) -> Void)?
+    public var onAllowTitles: (() -> Void)?
 
     /// Nil until the first look at what is running.
     private var content: Content?
@@ -127,7 +134,11 @@ public final class AppOverviewPanel: OverviewPanel {
         } else {
             text = "No window or app matches"
         }
-        setStatusViews([statusLabel(text, color: .secondaryLabelColor)])
+        var views: [NSView] = [statusLabel(text, color: .secondaryLabelColor)]
+        if !isFiltering, content?.hasTitles == false {
+            views.append(ActionButton("Show Window Titles…") { [weak self] in self?.onAllowTitles?() })
+        }
+        setStatusViews(views)
         layoutChrome()
     }
 

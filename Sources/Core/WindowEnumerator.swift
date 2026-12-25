@@ -33,17 +33,24 @@ public final class WindowEnumerator: WindowEnumerating {
 
     public func enumerate(excludingPID: Int32?) -> [AppNode] {
         let entries = Self.eligibleEntries(excludingPID: excludingPID)
-        return Self.nodes(from: entries, isElsewhere: { _ in false }, axWindows: { Self.realAXWindows($0) })
+        return Self.nodes(
+            from: entries, isElsewhere: { _ in false }, isWindow: { _, _ in false }, axWindows: { Self.realAXWindows($0) }
+        )
     }
 
     /// The same list, asked of all apps at once. That leaves each of them time
     /// to answer, where `enumerate(excludingPID:)` guesses after 10ms, and still
     /// takes a fraction of the time.
     ///
-    /// - Parameter isElsewhere: whether a window is on a desktop that is not
-    ///   showing. Apps leave those out of their AX window list, which otherwise
-    ///   is the sign of a ghost; with this they are kept if titled.
-    public func enumerateConcurrently(excludingPID: Int32?, isElsewhere: (UInt32) -> Bool) -> [AppNode] {
+    /// - Parameters:
+    ///   - hasTitles: whether macOS gives us window titles (Screen Recording).
+    ///   - isElsewhere: whether a window is on a desktop that is not showing.
+    ///     Apps leave those out of their AX window list, which otherwise is the
+    ///     sign of a ghost; with this they are kept if titled. Without titles,
+    ///     the app is asked about each of them, which takes longer.
+    public func enumerateConcurrently(
+        excludingPID: Int32?, hasTitles: Bool, isElsewhere: (UInt32) -> Bool
+    ) -> [AppNode] {
         let entries = Self.eligibleEntries(excludingPID: excludingPID)
         let pids = Array(Set(entries.all.compactMap { $0.entry[Self.kOwnerPID] as? Int32 }))
         let lock = NSLock()
@@ -52,7 +59,10 @@ public final class WindowEnumerator: WindowEnumerating {
             guard let windows = Self.realAXWindows(pids[i], timeout: 0.25) else { return }
             lock.withLock { answers[pids[i]] = windows }
         }
-        return Self.nodes(from: entries, isElsewhere: isElsewhere, axWindows: { answers[$0] })
+        return Self.nodes(
+            from: entries, isElsewhere: isElsewhere,
+            isWindow: { !hasTitles && DesktopMap.remoteWindow($0, of: $1) != nil }, axWindows: { answers[$0] }
+        )
     }
 
     private typealias Entries = (all: [(entry: [String: Any], tag: String)], offScreenIDs: Set<UInt32>)
@@ -106,7 +116,7 @@ public final class WindowEnumerator: WindowEnumerating {
     }
 
     private static func nodes(
-        from entries: Entries, isElsewhere: (UInt32) -> Bool,
+        from entries: Entries, isElsewhere: (UInt32) -> Bool, isWindow: (UInt32, pid_t) -> Bool,
         axWindows: (pid_t) -> [(id: UInt32, isMinimized: Bool)]?
     ) -> [AppNode] {
         var allEntries = entries.all
@@ -115,7 +125,8 @@ public final class WindowEnumerator: WindowEnumerating {
         // Off-screen windows with empty tags could be minimized or on another Space.
         // Use AX to check kAXMinimizedAttribute for accurate detection.
         detectMinimized(
-            &allEntries, offScreenIDs: entries.offScreenIDs, isElsewhere: isElsewhere, axWindows: axWindows
+            &allEntries, offScreenIDs: entries.offScreenIDs, isElsewhere: isElsewhere, isWindow: isWindow,
+            axWindows: axWindows
         )
 
         // ── Build AppNodes ──
@@ -220,6 +231,7 @@ public final class WindowEnumerator: WindowEnumerating {
         _ entries: inout [(entry: [String: Any], tag: String)],
         offScreenIDs: Set<UInt32>,
         isElsewhere: (UInt32) -> Bool = { _ in false },
+        isWindow: (UInt32, pid_t) -> Bool = { _, _ in false },
         axWindows: (pid_t) -> [(id: UInt32, isMinimized: Bool)]? = { realAXWindows($0) }
     ) {
         // Collect PIDs that have untagged off-screen windows (candidates for minimized)
@@ -264,7 +276,7 @@ public final class WindowEnumerator: WindowEnumerating {
                     entries[i].tag = "○"
                 } else if !allAXIDs.contains(wid) {
                     let hasTitle = !(entries[i].entry[kWindowName] as? String ?? "").isEmpty
-                    if hasTitle, isElsewhere(wid) { continue }
+                    if isElsewhere(wid), hasTitle || isWindow(wid, pid) { continue }
                     entries[i].tag = "✕"  // ghost window — no AX representation
                 }
             }

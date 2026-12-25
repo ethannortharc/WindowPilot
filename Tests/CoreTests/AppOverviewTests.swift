@@ -146,6 +146,15 @@ final class AppGrouperTests: XCTestCase {
         // Same bundle ID as the running Xcode, but another app to open.
         XCTAssertEqual(closed.map(\.path), ["/Applications/Xcode-beta.app", "/Applications/Maps.app"])
     }
+
+    func testMenuBarAppCanBeOpenedUnlessItsWindowIsShown() {
+        let apps = [running(1, "Tunnel", isRegular: false), running(2, "Clock", isRegular: false)]
+        let groups = AppGrouper.groups(
+            windows: [node(2, [window(20, pid: 2, "World Clock")])], running: apps, desktops: DesktopMap()
+        )
+        let closed = AppGrouper.closed([installed("Tunnel"), installed("Clock")], running: apps, groups: groups)
+        XCTAssertEqual(closed.map(\.appName), ["Tunnel"])
+    }
 }
 
 // MARK: - Search

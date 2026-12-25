@@ -4,25 +4,44 @@ import WindowPilotUI
 
 // MARK: - AppCoordinator
 
+/// A pick of a window. Any later pick calls it off. Main-only.
+struct FocusRequest {
+    let isCurrent: () -> Bool
+    /// Does nothing once called off.
+    let focus: (WindowInfo) -> Void
+}
+
 /// Runs the app overview: finds out what is open and where, shows the panel,
 /// goes to the window or opens the app the user picks. Main-only, except for
 /// the looking around, which happens on its own queue.
 final class AppCoordinator {
 
     /// See TabCoordinator.beginFocus.
-    private let beginFocus: () -> (WindowInfo) -> Void
+    private let beginFocus: () -> FocusRequest
+    /// Asks for the permission that window titles need.
+    private let onAllowTitles: () -> Void
     /// Window IDs, last used first.
     private let recentWindows: () -> [UInt32]
     private let panel = AppOverviewPanel()
     private let queue = DispatchQueue(label: "com.windowpilot.apps", qos: .userInitiated)
+    /// Its own, so that going somewhere does not wait for the looking around.
+    private let goQueue = DispatchQueue(label: "com.windowpilot.apps.go", qos: .userInitiated)
     private let enumerator = WindowEnumerator()
 
     private var installed: [InstalledApp] = []
     private var generation = 0
 
-    init(beginFocus: @escaping () -> (WindowInfo) -> Void, recentWindows: @escaping () -> [UInt32]) {
+    init(
+        beginFocus: @escaping () -> FocusRequest, recentWindows: @escaping () -> [UInt32],
+        onAllowTitles: @escaping () -> Void
+    ) {
         self.beginFocus = beginFocus
         self.recentWindows = recentWindows
+        self.onAllowTitles = onAllowTitles
+        panel.onAllowTitles = { [weak self] in
+            self?.panel.dismiss()
+            self?.onAllowTitles()
+        }
         panel.onOpen = { [weak self] in self?.open($0) }
     }
 
@@ -73,22 +92,24 @@ final class AppCoordinator {
         var recent = recentWindows()
         if !recent.isEmpty { recent.append(recent.removeFirst()) }
         let known = installed
+        let hasTitles = Permissions.preflightScreenRecording()
 
         queue.async { [enumerator] in
             var map = DesktopMap.read()
-            let windows = enumerator.enumerateConcurrently(excludingPID: getpid()) { id in
+            let windows = enumerator.enumerateConcurrently(excludingPID: getpid(), hasTitles: hasTitles) { id in
                 map.place(id).map { !$0.isCurrent } ?? false
             }
             windows.flatMap(\.windows).forEach { map.place($0.id) }
 
             func show(_ installed: [InstalledApp]) {
-                let closed = AppGrouper.closed(installed, running: running)
+                let groups = AppGrouper.groups(
+                    windows: windows, running: running, desktops: map, displayNames: displayNames, installed: installed
+                )
+                let closed = AppGrouper.closed(installed, running: running, groups: groups)
                 let content = AppOverviewPanel.Content(
-                    groups: AppGrouper.groups(
-                        windows: windows, running: running, desktops: map, displayNames: displayNames, installed: installed
-                    ),
+                    groups: groups,
                     favorites: AppCatalog.dockApps(in: installed).compactMap { app in closed.first { $0.path == app.path } },
-                    closed: closed, recent: recent
+                    closed: closed, recent: recent, hasTitles: hasTitles
                 )
                 AppIcon.prepare(content.groups.flatMap(\.entries).compactMap(\.path) + content.favorites.compactMap(\.path))
                 DispatchQueue.main.async { [weak self] in
@@ -109,10 +130,10 @@ final class AppCoordinator {
 
     private func open(_ entry: AppEntry) {
         // Taken even when an app is opened: it calls off an earlier pick.
-        let focus = beginFocus()
+        let request = beginFocus()
         panel.dismiss()
         if let window = entry.window {
-            go(to: window, focus)
+            go(to: window, request)
         } else if let path = entry.path {
             // For a running app this also asks it for a window, like a click in the Dock.
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init()) { _, error in
@@ -122,13 +143,13 @@ final class AppCoordinator {
         }
     }
 
-    private func go(to window: WindowInfo, _ focus: @escaping (WindowInfo) -> Void) {
+    private func go(to window: WindowInfo, _ request: FocusRequest) {
         let app = NSRunningApplication(processIdentifier: window.ownerPID)
         if app?.isHidden == true { app?.unhide() }
         // Focusing while the panel is still going away makes it flicker.
-        queue.asyncAfter(deadline: .now() + 0.15) {
-            DesktopMap.slide(to: window)
-            DispatchQueue.main.async { focus(window) }
+        goQueue.asyncAfter(deadline: .now() + 0.15) {
+            DesktopMap.slide(to: window) { DispatchQueue.main.sync(execute: request.isCurrent) }
+            DispatchQueue.main.async { request.focus(window) }
         }
     }
 }

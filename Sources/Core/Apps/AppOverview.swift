@@ -131,8 +131,13 @@ public enum AppGrouper {
         return groups.filter { !$0.entries.isEmpty }
     }
 
-    /// Apps to open: installed, not running.
-    public static func closed(_ installed: [InstalledApp], running: [RunningApp]) -> [AppEntry] {
+    /// Apps to open: installed, and not in one of the boxes. Menu bar apps
+    /// without a window count: opening them again brings one up.
+    public static func closed(
+        _ installed: [InstalledApp], running: [RunningApp], groups: [AppGroup] = []
+    ) -> [AppEntry] {
+        let shown = Set(groups.flatMap(\.entries).compactMap(\.path))
+        let running = running.filter { $0.isRegular || shown.contains($0.path ?? "") }
         let known = Set(installed.map(\.path))
         let paths = Set(running.compactMap(\.path))
         // Safari and a few others run from a path that no folder lists.

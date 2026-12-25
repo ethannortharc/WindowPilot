@@ -193,7 +193,7 @@ struct TabsCommand {
 
         OPTIONS:
             --json    Machine-readable output (list, search, saved)
-            --all     Include sites hidden from Claude (known mail and banking sites, your own list),
+            --all     Include sites hidden from the AI (known mail and banking sites, your own list),
                       incognito tabs, and full addresses
             --yes     Really close; without it, 'close' and 'put-away' only list what they would close
 

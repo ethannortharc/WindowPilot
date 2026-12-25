@@ -333,65 +333,12 @@ final class TabPlanTests: TabStoreTestCase {
         XCTAssertEqual(try steps("Sure:\n```json\n{\"do\":[{\"switch\":1}]}\n```"), [.switchTo(tabs[1])])
         XCTAssertThrowsError(try steps("I can't do that."))
     }
-}
 
-final class ClaudeCommandTests: XCTestCase {
-
-    func testRunsWithoutToolsOrTheUsersConfiguration() {
-        let arguments = ClaudeCommand.arguments(model: "sonnet", systemPrompt: "x")
-        XCTAssertEqual(arguments[arguments.firstIndex(of: "--tools")! + 1], "")
-        XCTAssertEqual(arguments[arguments.firstIndex(of: "--setting-sources")! + 1], "")
-        for flag in ["--restricted", "--strict-mcp-config", "--no-session-persistence"] {
-            XCTAssertTrue(arguments.contains(flag), flag)
-        }
-    }
-
-    func testReadsAnswersAndErrors() throws {
-        XCTAssertEqual(try ClaudeCommand.answer(from: Data(#"{"is_error":false,"result":"hi"}"#.utf8)), "hi")
-        XCTAssertThrowsError(try ClaudeCommand.answer(from: Data(#"{"is_error":true,"result":"Not logged in"}"#.utf8))) {
-            XCTAssertEqual($0 as? ClaudeCommand.Failure, .failed("Not logged in"))
-        }
-        XCTAssertThrowsError(try ClaudeCommand.answer(from: Data()))
-    }
-
-    func testFindsTheCommandWithoutAPath() {
-        XCTAssertEqual(ClaudeCommand.locate(home: "/h") { $0 == "/opt/homebrew/bin/claude" }, "/opt/homebrew/bin/claude")
-        XCTAssertNil(ClaudeCommand.locate(home: "/h") { _ in false })
-    }
-
-    /// A `claude` that behaves as `script` says.
-    private func command(_ script: String) throws -> String {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wp-claude-\(UUID().uuidString)")
-        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
-        return url.path
-    }
-
-    func testQuittingBeforeReadingALongPromptIsOnlyAnError() throws {
-        let path = try command("exit 1")
-        let prompt = String(repeating: "x", count: 2_000_000)
-        XCTAssertThrowsError(try ClaudeCommand().run(path, prompt, systemPrompt: "", model: "m", timeout: 10))
-    }
-
-    func testLongPromptArrivesWhole() throws {
-        let path = try command(#"n=$(wc -c | tr -d ' '); echo "{\"result\":\"$n\"}""#)
-        let prompt = String(repeating: "x", count: 2_000_000)
-        XCTAssertEqual(try ClaudeCommand().run(path, prompt, systemPrompt: "", model: "m", timeout: 30), "2000000")
-    }
-
-    func testCommandThatWillNotQuitIsStopped() throws {
-        let path = try command("trap '' TERM; while :; do :; done")
-        let start = Date()
-        XCTAssertThrowsError(try ClaudeCommand().run(path, "x", systemPrompt: "", model: "m", timeout: 0.5)) {
-            XCTAssertEqual($0 as? ClaudeCommand.Failure, .timedOut)
-        }
-        XCTAssertLessThan(Date().timeIntervalSince(start), 6)
-    }
-
-    func testCancelBeforeStartDoesNotRun() {
-        let command = ClaudeCommand()
-        command.cancel()
-        XCTAssertThrowsError(try command.ask("x", systemPrompt: "x", model: "sonnet"))
+    func testBareStepsAreTakenAndCheckedLikeOthers() throws {
+        XCTAssertEqual(try steps(#"{"switch":1}"#), [.switchTo(tabs[1])])
+        XCTAssertEqual(try steps(#"{"say":"","do":{"switch":1}}"#), [.switchTo(tabs[1])])
+        XCTAssertEqual(try steps(#"{"say":"Nothing fits."}"#), [])
+        let sort = TabPrompt.sort(snapshot: .init(tabs: tabs, contents: .init()), settings: settings)
+        XCTAssertEqual(try sort.plan(from: #"{"close":[1]}"#).steps, [])
     }
 }

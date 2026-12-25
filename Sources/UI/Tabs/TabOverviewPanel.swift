@@ -61,7 +61,7 @@ public final class TabOverviewPanel: OverviewPanel {
         sortButton = ActionButton("Sort", symbol: "sparkles")
         super.init(prompt: "Find a page, or say what you want", shelfHeight: 44, accessory: sortButton)
         sortButton.handler = { [weak self] in self?.onSort?() }
-        sortButton.toolTip = "Let Claude arrange all tabs into groups"
+        sortButton.toolTip = "Let AI arrange all tabs into groups"
     }
 
     // MARK: Public API
@@ -144,9 +144,9 @@ public final class TabOverviewPanel: OverviewPanel {
                 text = tabs == 0 ? "No open tabs"
                     : "\(tabs) tab\(tabs == 1 ? "" : "s") in \(groups) group\(groups == 1 ? "" : "s")"
             } else if matches.isEmpty {
-                text = "No tab matches. Press Return to ask Claude"
+                text = "No tab matches. Press Return to ask AI"
             } else {
-                text = "\(matches.count) match\(matches.count == 1 ? "" : "es")   ↩ go   ⌘↩ ask Claude"
+                text = "\(matches.count) match\(matches.count == 1 ? "" : "es")   ↩ go   ⌘↩ ask AI"
             }
             setStatusViews([statusLabel(text, color: .secondaryLabelColor)])
         case .working(let text):

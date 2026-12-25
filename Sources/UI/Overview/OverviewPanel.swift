@@ -257,17 +257,7 @@ public class OverviewPanel: NSPanel {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         guard flags == .command else { return super.performKeyEquivalent(with: event) }
         if event.keyCode == 36 || event.keyCode == 76, !searchField.isComposing { commandReturn(); return true }
-        // The app has no Edit menu, which is what normally provides these.
-        let action: Selector
-        switch event.charactersIgnoringModifiers {
-        case "a": action = #selector(NSResponder.selectAll(_:))
-        case "c": action = #selector(NSText.copy(_:))
-        case "v": action = #selector(NSText.paste(_:))
-        case "x": action = #selector(NSText.cut(_:))
-        case "z": action = Selector(("undo:"))
-        default: return super.performKeyEquivalent(with: event)
-        }
-        return NSApp.sendAction(action, to: nil, from: self)
+        return performEditShortcut(event) || super.performKeyEquivalent(with: event)
     }
 }
 

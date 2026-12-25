@@ -44,6 +44,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSHumanReadableCopyright</key><string>© 2026 Ethan H.B. Zhou</string>
+    <key>NSAppTransportSecurity</key><dict>
+        <key>NSAllowsLocalNetworking</key><true/>
+        <key>NSExceptionDomains</key><dict>
+            <key>100.64.0.0/10</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+        </dict>
+    </dict>
+    <key>NSLocalNetworkUsageDescription</key><string>WindowPilot reaches the AI server you entered in Settings, if it is on your own network.</string>
     <key>NSAppleEventsUsageDescription</key><string>WindowPilot lists your open Google Chrome tabs and switches to the one you pick.</string>
     <key>SUFeedURL</key><string>${FEED_URL}</string>
     <key>SUPublicEDKey</key><string>${PUBKEY}</string>

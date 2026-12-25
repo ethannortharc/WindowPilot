@@ -25,8 +25,42 @@ public struct TabSettings {
         nonmutating set { defaults.set(newValue, forKey: "TabsAIEnabled") }
     }
 
-    /// Model name for the `claude` command.
-    public var model: String { defaults.string(forKey: "TabsAIModel") ?? "sonnet" }
+    public var aiService: AIService {
+        get { defaults.string(forKey: "TabsAIService").flatMap(AIService.init) ?? .claudeCode }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "TabsAIService") }
+    }
+
+    /// As typed, for the current service; each remembers its own.
+    public var aiAddress: String {
+        get { text("TabsAIAddress") ?? aiService.knownAddresses.first ?? "" }
+        nonmutating set { defaults.set(newValue, forKey: key("TabsAIAddress")) }
+    }
+
+    /// Likewise.
+    public var aiModel: String {
+        get { text("TabsAIModel") ?? aiService.knownModels.first ?? "" }
+        nonmutating set { defaults.set(newValue, forKey: key("TabsAIModel")) }
+    }
+
+    private func key(_ name: String) -> String { aiService == .claudeCode ? name : "\(name).\(aiService.rawValue)" }
+
+    private func text(_ name: String) -> String? {
+        let text = defaults.string(forKey: key(name))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text?.isEmpty == false ? text : nil
+    }
+
+    /// Who gets to see titles and addresses, in words.
+    public var aiDestination: String {
+        guard aiService != .claudeCode else { return "Claude" }
+        return (try? APIAddress(aiAddress, for: aiService))?.base.host ?? aiAddress
+    }
+
+    /// The chosen service, ready for one question.
+    public func aiClient(key: (String) -> String = APIKeys.read) throws -> AIClient {
+        guard aiService != .claudeCode else { return ClaudeCommand(model: aiModel) }
+        let address = try APIAddress(aiAddress, for: aiService)
+        return APIClient(service: aiService, address: address, key: key(address.origin), model: aiModel)
+    }
 
     /// Domains the user added to the ones a model never sees, subdomains and
     /// all ports included.

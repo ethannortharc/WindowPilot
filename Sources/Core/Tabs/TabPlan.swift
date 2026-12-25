@@ -86,9 +86,19 @@ public struct TabPrompt {
     /// Arrange everything.
     public static func sort(snapshot: TabService.Snapshot, settings: TabSettings) -> TabPrompt {
         TabPrompt(
-            request: "Arrange every tab into groups. Reply with a single group step.",
+            request: "Arrange every tab into groups, with one group step in \"do\".",
             snapshot: snapshot, settings: settings, earlier: [], isSort: true
         )
+    }
+
+    /// Whether a service does what it is asked, tried on made-up pages.
+    public static func check(_ client: AIClient) throws -> Bool {
+        let pages = ["Garden tools", "Kyoto train times", "Lentil soup recipe"].enumerated().map {
+            BrowserTab(id: "\($0)", windowID: "1", index: $0 + 1, title: $1, url: "https://pages.example/\($0)")
+        }
+        let prompt = ask("go to the recipe", snapshot: .init(tabs: pages, contents: .init()), settings: TabSettings())
+        let answer = try client.ask(prompt.text, systemPrompt: systemPrompt)
+        return (try? prompt.plan(from: answer))?.steps == [.switchTo(pages[2])]
     }
 
     private let snapshot: TabService.Snapshot
@@ -162,7 +172,8 @@ public struct TabPrompt {
 
         var steps: [TabPlan.Step] = []
         var hasDestination = false
-        for step in object["do"] as? [[String: Any]] ?? [] {
+        // Small models sometimes answer with the bare step.
+        for step in object["do"] as? [[String: Any]] ?? [object["do"] as? [String: Any] ?? object] {
             guard let parsed = parse(step) else { continue }
             if isSort { guard case .group = parsed else { continue } }
             switch parsed {

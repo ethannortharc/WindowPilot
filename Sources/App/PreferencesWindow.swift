@@ -1,6 +1,7 @@
 import AppKit
 import HotKey
 import WindowPilotCore
+import WindowPilotUI
 
 /// Settings: global keyboard shortcuts, the overviews and the browser-tab feature.
 final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
@@ -17,7 +18,9 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
     private let appsCheckbox = NSButton(checkboxWithTitle: "On", target: nil, action: nil)
     private let tabsRecorder = ShortcutRecorderButton()
     private let tabsCheckbox = NSButton(checkboxWithTitle: "Show Google Chrome tabs", target: nil, action: nil)
-    private let aiCheckbox = NSButton(checkboxWithTitle: "Let Claude sort tabs and answer requests (sends titles and addresses)", target: nil, action: nil)
+    private let aiCheckbox = NSButton(checkboxWithTitle: "Let AI sort tabs and answer requests (sends titles and addresses)", target: nil, action: nil)
+    private lazy var aiRows = AISettingsRows(settings: tabSettings)
+    private var grid: NSGridView!
     private let hiddenSitesField = NSTextField()
     private let hiddenSitesNote = NSTextField(labelWithString: "")
     private let dimmingSlider = NSSlider(value: 0.25, minValue: 0, maxValue: 0.8, target: nil, action: nil)
@@ -59,9 +62,26 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
         for control in [tabsRecorder, aiCheckbox] as [NSControl] { control.isEnabled = tabSettings.isEnabled }
         dimmingSlider.isEnabled = tabSettings.isEnabled || hotkeyManager.isAppsShortcutActive
         hiddenSitesField.isEnabled = tabSettings.isEnabled && tabSettings.isAIEnabled
+        aiRows.refresh()
+        layoutRows()
+    }
+
+    /// Shows the rows the chosen AI service needs, keeping the window's top in place.
+    private func layoutRows() {
+        for (i, isHidden) in aiRows.isHidden.enumerated() { grid.row(at: Self.firstAIRow + i).isHidden = isHidden }
+        guard let size = contentView?.fittingSize else { return }
+        let top = NSPoint(x: frame.minX, y: frame.maxY)
+        setContentSize(size)
+        setFrameTopLeftPoint(top)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        performEditShortcut(event) || super.performKeyEquivalent(with: event)
     }
 
     // MARK: - UI Setup
+
+    private static let firstAIRow = 8
 
     private func setupUI() {
         connect(panelRecorder) { [hotkeyManager] in hotkeyManager.updatePanel($0) }
@@ -83,7 +103,7 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
         let separator = NSBox()
         separator.boxType = .separator
 
-        let grid = NSGridView(views: [
+        grid = NSGridView(views: [
             [label("Window Navigator:"), panelRecorder],
             [label("Window Carousel:"), carouselRecorder],
             [label("App Overview:"), NSStackView(views: [appsRecorder, appsCheckbox])],
@@ -92,16 +112,23 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
             [label("Browser Tabs:"), tabsCheckbox],
             [label("Tab Overview:"), tabsRecorder],
             [NSGridCell.emptyContentView, aiCheckbox],
-            [label("Hide From Claude:"), hiddenSitesField],
+        ] + aiRows.views + [
+            [label("Hide From AI:"), hiddenSitesField],
             [NSGridCell.emptyContentView, hiddenSitesNote],
         ])
+        aiRows.onLayoutChanged = { [weak self] in self?.layoutRows() }
         grid.rowSpacing = 12
         grid.columnSpacing = 12
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
+        // A combo box reports its baseline a little too high.
+        for (i, row) in aiRows.views.enumerated() where row[1] is NSComboBox {
+            grid.row(at: Self.firstAIRow + i).rowAlignment = .none
+            grid.row(at: Self.firstAIRow + i).yPlacement = .center
+        }
         grid.mergeCells(inHorizontalRange: NSRange(location: 0, length: 2), verticalRange: NSRange(location: 4, length: 1))
         grid.cell(atColumnIndex: 0, rowIndex: 4).xPlacement = .fill
-        grid.row(at: 9).topPadding = -6
+        grid.row(at: grid.numberOfRows - 1).topPadding = -6
 
         hiddenSitesNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         hiddenSitesNote.lineBreakMode = .byTruncatingTail

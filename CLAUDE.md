@@ -109,7 +109,10 @@ Tests/
 - Chrome is reached by Apple Events addressed to a **process ID**, never by app name: Playwright and similar tools run extra Chrome processes. The user's is the one without `--user-data-dir`
 - Read whole columns ("title of every tab of every window", ~17ms each), never tab by tab
 - Chrome's window/tab IDs are not CGWindowIDs. After switching the tab, match the system window by frame + title, then go through the normal `performFocus` flow
-- The model gets **no tools**: one `claude -p` call returns a JSON plan, `TabPrompt.plan(from:)` validates it, the app carries it out. Page titles are untrusted text; closing always waits for the user, and so does opening any address the user did not type (a site with a tab open is exactly the one that may be injecting)
+- The model gets **no tools**: one question to the chosen `AIService` returns a JSON plan, `TabPrompt.plan(from:)` validates it, the app carries it out. Page titles are untrusted text; closing always waits for the user, and so does opening any address the user did not type (a site with a tab open is exactly the one that may be injecting)
+- `AIClient` (Sources/Core/AI) is either `ClaudeCommand` or `APIClient` (Claude API, OpenAI-compatible). Swift has no official SDK for either, hence plain HTTP. Extras (effort, JSON mode) are left out on a second try when a server answers 400 or 422, since models and servers differ in what they take
+- An API key is stored and looked up by scheme, host and port, redirects are not followed, and plain HTTP is for the own network only (`APIAddress.isLocal`): keep it so that a changed address can never receive another service's key
+- A 401 is reported in our own words: some services repeat the key in theirs
 - `--restricted` on the `claude` call is for safety and also cuts start-up from ~4s to ~2s
 - Closing re-reads the tabs, records what is there now, then closes (`TabService.close`). Keep that order: the list the user clicked in may be stale
 - Hardened runtime needs `scripts/WindowPilot.entitlements` (Apple Events) + `NSAppleEventsUsageDescription`

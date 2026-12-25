@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         if hotkeyManager.isAppsShortcutActive { apps.prepare() }
         tabs.onEnabledChanged = { [weak self] in self?.tabsSettingsChanged() }
+        tabs.onOpenSettings = { [weak self] in self?.showPreferences() }
 
         updateManager = UpdateManager()
 

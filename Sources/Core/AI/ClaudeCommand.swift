@@ -7,30 +7,15 @@ import Foundation
 /// It runs with no tools, no MCP servers, none of the user's settings, hooks or
 /// project instructions, in an empty directory, and keeps no transcript: it can
 /// answer with text and do nothing else.
-public final class ClaudeCommand {
+public final class ClaudeCommand: AIClient {
 
-    public enum Failure: Error, Equatable {
-        case notInstalled
-        case cancelled
-        case timedOut
-        case failed(String)
-
-        public var message: String {
-            switch self {
-            case .notInstalled: return "Claude Code isn't installed on this Mac."
-            case .cancelled: return "Cancelled."
-            case .timedOut: return "Claude took too long to answer."
-            case .failed(let detail): return detail.isEmpty ? "Claude couldn't answer." : "Claude couldn't answer: \(detail)"
-            }
-        }
-    }
-
+    private let model: String
     private let lock = NSLock()
     private var process: Process?
     private var isCancelled = false
     private var didTimeOut = false
 
-    public init() {}
+    public init(model: String) { self.model = model }
 
     /// The installed command, if any. Apps started from the Dock do not get the
     /// shell's PATH, so the usual install locations are checked directly.
@@ -51,14 +36,12 @@ public final class ClaudeCommand {
         ]
     }
 
-    /// Ask and wait for the answer. Blocking: call off the main thread, once
-    /// per instance.
-    public func ask(_ prompt: String, systemPrompt: String, model: String, timeout: TimeInterval = 60) throws -> String {
-        guard let executable = Self.locate() else { throw Failure.notInstalled }
-        return try run(executable, prompt, systemPrompt: systemPrompt, model: model, timeout: timeout)
+    public func ask(_ prompt: String, systemPrompt: String) throws -> String {
+        guard let executable = Self.locate() else { throw AIFailure.notSetUp("Claude Code isn't installed on this Mac.") }
+        return try run(executable, prompt, systemPrompt: systemPrompt, timeout: 60)
     }
 
-    func run(_ executable: String, _ prompt: String, systemPrompt: String, model: String, timeout: TimeInterval) throws -> String {
+    func run(_ executable: String, _ prompt: String, systemPrompt: String, timeout: TimeInterval) throws -> String {
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("windowpilot-\(UUID().uuidString)")
@@ -82,8 +65,8 @@ public final class ClaudeCommand {
         process.standardError = FileHandle.nullDevice
 
         lock.lock()
-        if isCancelled { lock.unlock(); throw Failure.cancelled }
-        do { try process.run() } catch { lock.unlock(); throw Failure.failed(error.localizedDescription) }
+        if isCancelled { lock.unlock(); throw AIFailure.cancelled }
+        do { try process.run() } catch { lock.unlock(); throw AIFailure.failed(error.localizedDescription) }
         self.process = process
         lock.unlock()
 
@@ -111,8 +94,8 @@ public final class ClaudeCommand {
         let cancelled = isCancelled, timedOut = didTimeOut
         self.process = nil
         lock.unlock()
-        if cancelled { throw Failure.cancelled }
-        if timedOut { throw Failure.timedOut }
+        if cancelled { throw AIFailure.cancelled }
+        if timedOut { throw AIFailure.timedOut }
         return try Self.answer(from: data)
     }
 
@@ -133,11 +116,11 @@ public final class ClaudeCommand {
 
     static func answer(from data: Data) throws -> String {
         guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw Failure.failed("")
+            throw AIFailure.failed("")
         }
         let result = reply["result"] as? String ?? ""
-        if reply["is_error"] as? Bool == true { throw Failure.failed(String(result.prefix(160))) }
-        guard !result.isEmpty else { throw Failure.failed("") }
+        if reply["is_error"] as? Bool == true { throw AIFailure.failed(String(result.prefix(160))) }
+        guard !result.isEmpty else { throw AIFailure.failed("") }
         return result
     }
 }

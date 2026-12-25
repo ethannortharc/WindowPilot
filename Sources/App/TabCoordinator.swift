@@ -27,15 +27,16 @@ final class TabCoordinator {
     private var afterReload: [() -> Void] = []
     private var iconsByURL: [String: NSImage] = [:]
 
-    private var question: ClaudeCommand?
+    private var question: AIClient?
     /// What was said since the overview opened, so "no, the other one" works.
     private var conversation: [String] = []
     private var isSorting = false
-    /// Typed before Claude was switched on; asked once it is.
+    /// Typed before AI was switched on; asked once it is.
     private var pendingRequest: String?
     private var lastQuietSort = Date.distantPast
 
     var onEnabledChanged: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
 
     init(beginFocus: @escaping () -> (WindowInfo) -> Void) {
         self.beginFocus = beginFocus
@@ -114,8 +115,15 @@ final class TabCoordinator {
 
     private func report(_ error: Error) {
         let message = (error as? TabBrowserError)?.message
-            ?? (error as? ClaudeCommand.Failure)?.message
-            ?? (error is TabPrompt.AnswerError ? "Claude's answer made no sense. Try again." : error.localizedDescription)
+            ?? (error as? AIFailure)?.message
+            ?? (error is TabPrompt.AnswerError ? "The AI's answer made no sense. Try again." : error.localizedDescription)
+        if case .notSetUp = error as? AIFailure, panel.isVisible {
+            panel.setStatus(.confirm(message, action: "Open Settings") { [weak self] in
+                self?.panel.dismiss()
+                self?.onOpenSettings?()
+            })
+            return
+        }
         if error as? TabBrowserError == .notAuthorized {
             if panel.isVisible {
                 panel.setStatus(.confirm(message, action: "Open Settings") { [weak self] in
@@ -274,12 +282,12 @@ final class TabCoordinator {
         }
     }
 
-    // MARK: Asking Claude
+    // MARK: Asking the AI
 
     private func ask(_ request: String) {
         guard settings.isAIEnabled else { offerAI(request: request); return }
         let prompt = TabPrompt.ask(request, snapshot: snapshot, settings: settings, earlier: conversation)
-        run(prompt, status: "Asking Claude…", isSort: false) { [weak self] plan in
+        run(prompt, status: "Asking AI…", isSort: false) { [weak self] plan in
             guard let self, self.panel.isVisible else { return }
             self.conversation += ["They said: \(request)", "You answered: \(plan.message)"]
             self.carryOut(plan)
@@ -294,7 +302,7 @@ final class TabCoordinator {
         }
         let prompt = TabPrompt.sort(snapshot: snapshot, settings: settings)
         guard !prompt.isEmpty else {
-            if !isQuiet { panel.setStatus(.message("Nothing here that Claude may see.")) }
+            if !isQuiet { panel.setStatus(.message("Nothing here that the AI may see.")) }
             return
         }
         let status = isQuiet ? nil : "Sorting \(snapshot.tabs.count - prompt.hiddenCount) tabs…"
@@ -334,22 +342,27 @@ final class TabCoordinator {
     ) {
         question?.cancel()
         isSorting = isSort
-        let command = ClaudeCommand()
-        question = command
+        let client: AIClient
+        do { client = try settings.aiClient() } catch {
+            question = nil
+            isSorting = false
+            if status != nil { report(error) }
+            return
+        }
+        question = client
         if let status { panel.setStatus(.working(status)) }
-        let model = settings.model
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result {
-                try prompt.plan(from: command.ask(prompt.text, systemPrompt: TabPrompt.systemPrompt, model: model))
+                try prompt.plan(from: client.ask(prompt.text, systemPrompt: TabPrompt.systemPrompt))
             }
             DispatchQueue.main.async { [weak self] in
                 // A newer question has replaced this one.
-                guard let self, self.question === command else { return }
+                guard let self, self.question === client else { return }
                 self.question = nil
                 self.isSorting = false
                 switch result {
                 case .success(let plan): handle(plan)
-                case .failure(ClaudeCommand.Failure.cancelled): break
+                case .failure(AIFailure.cancelled): break
                 case .failure(let error): if status != nil { self.report(error) }
                 }
             }
@@ -384,27 +397,36 @@ final class TabCoordinator {
     }
 
     private func offerAI(request: String?) {
-        guard ClaudeCommand.locate() != nil else {
-            report(ClaudeCommand.Failure.notInstalled)
+        if settings.aiService == .claudeCode, ClaudeCommand.locate() == nil {
+            report(AIFailure.notSetUp("Choose an AI in Settings to sort tabs and answer requests."))
             return
         }
         panel.dismiss()
-        guard Self.askUser(
-            "Let Claude Help With Tabs?",
+        let destination = settings.aiDestination
+        let answer = Self.ask(
+            "Let AI Help With Tabs?",
             """
-            Claude can sort your tabs into groups and act on requests in your own words. It uses \
-            Claude Code on this Mac, with your account.
+            AI can sort your tabs into groups and act on requests in your own words. \
+            \(settings.aiService == .claudeCode
+                ? "It uses Claude Code on this Mac, with your account."
+                : "It uses \(destination), as chosen in Settings.") \
+            Settings also has other services.
 
-            Page titles and addresses (without anything after “?”) are sent to Claude. Incognito tabs \
-            and the mail and banking sites WindowPilot knows are not. It cannot know them all: list \
-            any other private site in Settings first. Claude only suggests, and nothing is closed \
+            Page titles and addresses (without anything after “?”) are sent to \(destination). Incognito \
+            tabs and the mail and banking sites WindowPilot knows are not. It cannot know them all: list \
+            any other private site in Settings first. The AI only suggests, and nothing is closed \
             until you confirm.
             """,
-            accept: "Turn On"
-        ) else { return }
-        settings.isAIEnabled = true
-        pendingRequest = request
-        toggle()
+            buttons: ["Turn On", "Not Now", "Open Settings"]
+        )
+        switch answer {
+        case .alertFirstButtonReturn:
+            settings.isAIEnabled = true
+            pendingRequest = request
+            toggle()
+        case .alertThirdButtonReturn: onOpenSettings?()
+        default: break
+        }
     }
 
     private static func openAutomationSettings() {
@@ -412,12 +434,15 @@ final class TabCoordinator {
     }
 
     private static func askUser(_ title: String, _ text: String, accept: String) -> Bool {
+        ask(title, text, buttons: [accept, "Not Now"]) == .alertFirstButtonReturn
+    }
+
+    private static func ask(_ title: String, _ text: String, buttons: [String]) -> NSApplication.ModalResponse {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
-        alert.addButton(withTitle: accept)
-        alert.addButton(withTitle: "Not Now")
+        buttons.forEach { alert.addButton(withTitle: $0) }
         NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
+        return alert.runModal()
     }
 }

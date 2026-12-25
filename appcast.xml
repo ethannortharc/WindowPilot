@@ -3,6 +3,36 @@
     <channel>
         <title>WindowPilot</title>
         <item>
+            <title>1.6.0</title>
+            <pubDate>Thu, 24 Dec 2026 21:51:28 -0800</pubDate>
+            <sparkle:version>1.6.0</sparkle:version>
+            <sparkle:shortVersionString>1.6.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h2>New: App Overview</h2>
+<p>Choose <b>Show Apps</b> from the menu bar icon once; from then on, press <b>⌃⇧Space</b>. The shortcut stays free until you do, and you can change it in Settings.</p>
+<ul>
+<li><b>Every open window, by desktop</b> — spread over your screen in one box per desktop, with full-screen, minimized and hidden windows in boxes of their own. Everything keeps its place. Click a window to go to it</li>
+<li><b>Go to another desktop</b> — with the arrow on its box. Full-screen apps stay in full screen</li>
+<li><b>Open any app</b> — start typing to find a window or an app that is not running; the line under the search field says what Return will do. Initials (<code>gc</code> for Google Chrome) and pinyin (<code>weixin</code> or <code>wx</code> for 微信) work, too</li>
+</ul>
+<h2>New: Use Your Own AI</h2>
+<p>Sorting browser tabs and asking for a page in your own words no longer needs Claude Code. Choose a service in Settings:</p>
+<ul>
+<li><b>Claude Code</b> — as before. If you use it, nothing changes</li>
+<li><b>Claude API</b> — with your own key</li>
+<li><b>OpenAI-Compatible API</b> — OpenAI, OpenRouter, DeepSeek and others with your own key, or a model on your own Mac or network (Ollama, LM Studio)</li>
+</ul>
+<p><b>Check</b> tries your choice on three made-up pages. Keys are kept in your Keychain and sent only to the address you entered them for. AI stays off until you turn it on.</p>
+<h2>Improvements</h2>
+<ul>
+<li>Darken Desktop in Settings now applies to both the tab and the app overview</li>
+<li>Copy, paste and select all work in the Settings window</li>
+</ul>
+]]></description>
+            <enclosure url="https://github.com/ethannortharc/WindowPilot/releases/download/v1.6.0/WindowPilot-1.6.0.dmg" length="3821123" type="application/octet-stream" sparkle:edSignature="3qRJ2qjAad73rqbVFquA7Ms2Qq2HpRgMRTGkmSU8tt88VoJg4uQQwimmbAuYs+8NYOH2n5VwlZBmYzI8Ddn0Bg=="/>
+        </item>
+        <item>
             <title>1.5.0</title>
             <pubDate>Wed, 23 Dec 2026 23:40:06 -0800</pubDate>
             <sparkle:version>1.5.0</sparkle:version>
@@ -33,15 +63,6 @@
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/ethannortharc/WindowPilot/releases/download/v1.4.4/WindowPilot-1.4.4.dmg" length="3353799" type="application/octet-stream" sparkle:edSignature="QSHJ5b55su5Wx7DhmHWdNjy+GqO20qQ6aicmhJMt00e97Nr9Muryym+fondTz1c+qo+bDa7AgGT036nfbZ3hCw=="/>
-        </item>
-        <item>
-            <title>1.4.3</title>
-            <pubDate>Sat, 18 Jul 2026 17:48:24 -0700</pubDate>
-            <sparkle:version>1.4.3</sparkle:version>
-            <sparkle:shortVersionString>1.4.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/ethannortharc/WindowPilot/releases/download/v1.4.3/WindowPilot-1.4.3.dmg" length="3353930" type="application/octet-stream" sparkle:edSignature="jCviXoUsi+RiQxcspzGuhtZSomKgdIyTgtGgW9U/8nCuXdAfYUbZl2tJpcPALl+8s+FHE0AWv+g5mJxLvSs3BA=="/>
         </item>
     </channel>
 </rss>

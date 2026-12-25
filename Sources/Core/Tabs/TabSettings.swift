@@ -30,10 +30,10 @@ public struct TabSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "TabsAIService") }
     }
 
-    /// As typed, for the current service; each remembers its own.
+    /// As typed, but without secrets, for the current service; each remembers its own.
     public var aiAddress: String {
         get { text("TabsAIAddress") ?? aiService.knownAddresses.first ?? "" }
-        nonmutating set { defaults.set(newValue, forKey: key("TabsAIAddress")) }
+        nonmutating set { defaults.set(APIAddress.withoutSecrets(newValue), forKey: key("TabsAIAddress")) }
     }
 
     /// Likewise.
@@ -56,7 +56,7 @@ public struct TabSettings {
     }
 
     /// The chosen service, ready for one question.
-    public func aiClient(key: (String) -> String = APIKeys.read) throws -> AIClient {
+    public func aiClient(key: @escaping (String) -> String = APIKeys.read) throws -> AIClient {
         guard aiService != .claudeCode else { return ClaudeCommand(model: aiModel) }
         let address = try APIAddress(aiAddress, for: aiService)
         return APIClient(service: aiService, address: address, key: key(address.origin), model: aiModel)

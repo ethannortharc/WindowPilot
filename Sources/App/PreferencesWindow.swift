@@ -42,6 +42,8 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
 
     func showWindow() {
         refresh()
+        aiRows.refresh()
+        layoutRows()
         hiddenSitesField.stringValue = tabSettings.hiddenSites.joined(separator: ", ")
         showUnreadableSites([])
         center()
@@ -61,9 +63,8 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
         dimmingSlider.doubleValue = tabSettings.dimming
         for control in [tabsRecorder, aiCheckbox] as [NSControl] { control.isEnabled = tabSettings.isEnabled }
         dimmingSlider.isEnabled = tabSettings.isEnabled || hotkeyManager.isAppsShortcutActive
-        hiddenSitesField.isEnabled = tabSettings.isEnabled && tabSettings.isAIEnabled
-        aiRows.refresh()
-        layoutRows()
+        hiddenSitesField.isEnabled = tabSettings.isEnabled
+        aiRows.isEnabled = tabSettings.isEnabled
     }
 
     /// Shows the rows the chosen AI service needs, keeping the window's top in place.
@@ -199,8 +200,11 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
         refresh()
     }
 
-    @objc private func doneAction() {
-        orderOut(nil)
+    @objc private func doneAction() { close() }
+
+    override func close() {
+        aiRows.stop()
+        super.close()
     }
 }
 

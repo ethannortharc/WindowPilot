@@ -11,7 +11,10 @@ public final class APIClient: AIClient {
 
     private let service: AIService
     private let address: APIAddress
-    private let key: String
+    /// Read when it is first needed, off the main thread: the Keychain may have
+    /// to ask the user.
+    private lazy var key = readKey()
+    private let readKey: () -> String
     private let model: String
     private let timeout: TimeInterval
 
@@ -22,10 +25,10 @@ public final class APIClient: AIClient {
     private var isCancelled = false
 
     /// - Parameter timeout: generous, for models that run on the user's Mac.
-    public init(service: AIService, address: APIAddress, key: String, model: String, timeout: TimeInterval = 120) {
+    public init(service: AIService, address: APIAddress, key: @escaping @autoclosure () -> String, model: String, timeout: TimeInterval = 120) {
         self.service = service
         self.address = address
-        self.key = key
+        self.readKey = key
         self.model = model
         self.timeout = timeout
     }
@@ -138,21 +141,22 @@ public final class APIClient: AIClient {
 
     static func reply(_ data: Data, status: Int) throws -> [String: Any] {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        if status == 200, let object { return object }
+        if status == 200, let object, object["error"] == nil || object["error"] is NSNull { return object }
         // {"error": {"message": …}}, or one of the simpler forms servers use.
         let error = object?["error"]
         let detail = (error as? [String: Any])?["message"] as? String ?? error as? String
             ?? object?["message"] as? String ?? object?["detail"] as? String ?? ""
-        throw Refusal(status: status, detail: String(detail.prefix(160)))
+        throw Refusal(status: status, detail: detail)
     }
 
     func failure(_ refusal: Refusal) -> AIFailure {
+        // Some services repeat the key in what they say.
+        let detail = String((key.isEmpty ? refusal.detail : refusal.detail.replacingOccurrences(of: key, with: "…")).prefix(160))
         switch refusal.status {
-        // Not in the service's own words: some repeat the key in them.
         case 401: return .notSetUp(key.isEmpty ? Self.needsKey : "The AI service didn't accept the API key.")
-        case 200: return .notSetUp("There is no AI service at this address.")
-        case 404: return .notSetUp(refusal.detail.isEmpty ? "There is no AI service at this address." : refusal.detail)
-        default: return .failed(refusal.detail.isEmpty ? "HTTP error \(refusal.status)." : refusal.detail)
+        case 200 where detail.isEmpty, 404 where detail.isEmpty: return .notSetUp("There is no AI service at this address.")
+        case 404: return .notSetUp(detail)
+        default: return .failed(detail.isEmpty ? "HTTP error \(refusal.status)." : detail)
         }
     }
 

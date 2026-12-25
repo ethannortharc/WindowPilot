@@ -18,9 +18,10 @@ final class AISettingsRows: NSObject, NSComboBoxDelegate {
     private let checkButton = NSButton(title: "Check", target: nil, action: nil)
     private let checkNote = NSTextField(wrappingLabelWithString: "")
 
-    /// Moves on with every change, so that late answers can be told apart.
-    private var generation = 0
-    private var hasLoadedModels = false
+    /// Asked for the list of models; stays until the list would be another.
+    private var lister: APIClient?
+    /// Trying the current choice.
+    private var checker: AIClient?
 
     init(settings: TabSettings) {
         self.settings = settings
@@ -63,11 +64,21 @@ final class AISettingsRows: NSObject, NSComboBoxDelegate {
         addressBox.stringValue = settings.aiAddress
         modelBox.stringValue = settings.aiModel
         showKey()
-        showModels(service.knownModels)
-        hasLoadedModels = false
+        forgetModels()
         changed()
-        let isEnabled = settings.isEnabled && settings.isAIEnabled
-        for control in [servicePopup, addressBox, keyField, modelBox, checkButton] as [NSControl] { control.isEnabled = isEnabled }
+    }
+
+    /// Before AI is on, too: whose it is should be settled first.
+    var isEnabled = true {
+        didSet {
+            for control in [servicePopup, addressBox, keyField, modelBox, checkButton] as [NSControl] { control.isEnabled = isEnabled }
+        }
+    }
+
+    /// The window is closing.
+    func stop() {
+        forgetModels()
+        changed()
     }
 
     private var address: APIAddress? { try? APIAddress(addressBox.stringValue, for: settings.aiService) }
@@ -92,8 +103,8 @@ final class AISettingsRows: NSObject, NSComboBoxDelegate {
     }
 
     private func changed() {
-        generation += 1
-        checkButton.title = "Check"
+        checker?.cancel()
+        checker = nil
         note("Asks about three made-up pages.")
     }
 
@@ -122,12 +133,11 @@ final class AISettingsRows: NSObject, NSComboBoxDelegate {
             settings.aiAddress = addressBox.stringValue
             // Each address has its own key, so none ends up at the wrong one.
             showKey()
-            showModels(settings.aiService.knownModels)
-            hasLoadedModels = false
+            forgetModels()
         case keyField:
             guard let address else { note("Enter the address first.", .systemOrange); return }
             let key = keyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            hasLoadedModels = false
+            forgetModels()
             changed()
             if !APIKeys.save(key, for: address.origin) { note("The Keychain did not take the key.", .systemOrange) }
             return
@@ -147,18 +157,22 @@ final class AISettingsRows: NSObject, NSComboBoxDelegate {
         if notification.object as? NSComboBox === modelBox { loadModels() }
     }
 
+    private func forgetModels() {
+        lister?.cancel()
+        lister = nil
+        showModels(settings.aiService.knownModels)
+    }
+
     /// Fills the list of models. Says nothing if it cannot: any model can be
     /// typed, and Check tells what is wrong.
     private func loadModels() {
-        guard !hasLoadedModels, settings.isAIEnabled, settings.aiService != .claudeCode,
-              let client = (try? settings.aiClient()) as? APIClient else { return }
-        hasLoadedModels = true
-        let generation = generation
+        guard lister == nil, settings.aiService != .claudeCode, let client = (try? settings.aiClient()) as? APIClient else { return }
+        lister = client
         DispatchQueue.global(qos: .userInitiated).async {
             let names = (try? client.models()) ?? []
             DispatchQueue.main.async { [weak self] in
-                guard let self, generation == self.generation else { return }
-                if names.isEmpty { self.hasLoadedModels = false } else { self.showModels(names) }
+                guard let self, self.lister === client else { return }
+                if names.isEmpty { self.lister = nil } else { self.showModels(names) }
             }
         }
     }
@@ -167,20 +181,24 @@ final class AISettingsRows: NSObject, NSComboBoxDelegate {
 
     @objc private func check() {
         changed()
-        let generation = generation
+        let client: AIClient
+        do { client = try settings.aiClient() } catch { return show(error) }
+        checker = client
         note("Asking…")
         let start = Date()
-        let client = Result { try settings.aiClient() }
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try TabPrompt.check(client.get()) }
+            let result = Result { try TabPrompt.check(client) }
             DispatchQueue.main.async { [weak self] in
-                guard let self, generation == self.generation else { return }
+                guard let self, self.checker === client else { return }
+                self.checker = nil
                 switch result {
                 case .success(true): self.note(String(format: "Works. Answered in %.1f s.", Date().timeIntervalSince(start)), .systemGreen)
                 case .success(false): self.note("It answered, but not as asked. Try another model.", .systemOrange)
-                case .failure(let error): self.note((error as? AIFailure)?.message ?? error.localizedDescription, .systemOrange)
+                case .failure(let error): self.show(error)
                 }
             }
         }
     }
+
+    private func show(_ error: Error) { note((error as? AIFailure)?.message ?? error.localizedDescription, .systemOrange) }
 }

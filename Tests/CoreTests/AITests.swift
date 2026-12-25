@@ -16,6 +16,7 @@ final class APIAddressTests: XCTestCase {
         XCTAssertEqual(try base("https://openrouter.ai/api/v1/chat/completions"), "https://openrouter.ai/api/v1")
         XCTAssertEqual(try base("localhost:11434"), "http://localhost:11434/v1")
         XCTAssertEqual(try base("https://x.example/v1?key=1#a"), "https://x.example/v1")
+        XCTAssertEqual(try base("HTTPS://x.example/v1"), "https://x.example/v1")
         for text in ["https://api.anthropic.com", "https://api.anthropic.com/v1/", "api.anthropic.com/v1/messages"] {
             XCTAssertEqual(try base(text, .claudeAPI), "https://api.anthropic.com/v1", text)
         }
@@ -31,7 +32,7 @@ final class APIAddressTests: XCTestCase {
         }
         for text in [
             "http://api.openai.com/v1", "http://8.8.8.8", "http://172.32.0.1", "http://10.example.com", "http://192.168.1.5.example.com",
-            "http://[2001:db8::1]", "ftp://localhost", "https://me:secret@api.openai.com", "", "https://",
+            "http://[2001:db8::1]", "http://134744072", "http://0x08080808", "http://0X08080808", "http://８８８", "ftp://localhost", "https://me:secret@api.openai.com", "", "https://",
         ] {
             XCTAssertThrowsError(try base(text), text)
         }
@@ -40,6 +41,23 @@ final class APIAddressTests: XCTestCase {
     func testKeyBelongsToSchemeHostAndPort() throws {
         XCTAssertEqual(try APIAddress("https://API.OpenAI.com/v1", for: .openAICompatible).origin, "https://api.openai.com")
         XCTAssertEqual(try APIAddress("http://localhost:1234/v1", for: .openAICompatible).origin, "http://localhost:1234")
+        XCTAssertNotEqual(
+            try APIAddress("https://[2001:db8::1]:8080", for: .openAICompatible).origin,
+            try APIAddress("https://[2001:db8::1:8080]", for: .openAICompatible).origin
+        )
+    }
+
+    func testSecretsInAnAddressAreNotKept() {
+        for (typed, kept) in [
+            ("https://x.example/v1?key=SECRET", "https://x.example/v1"), ("x.example#SECRET", "x.example"),
+            ("https://me:SECRET@x.example/v1", "https://@x.example/v1"), ("me:SECRET@x.example", "@x.example"),
+            ("https://me:SEC@RET@x.example", "https://@x.example"), ("https://x.example/a@b/v1", "https://x.example/a@b/v1"),
+        ] {
+            XCTAssertEqual(APIAddress.withoutSecrets(typed), kept)
+        }
+        // Not quietly another address than the one on screen.
+        XCTAssertThrowsError(try base("https://@x.example/v1"))
+        XCTAssertThrowsError(try base("@x.example"))
     }
 }
 
@@ -79,7 +97,9 @@ final class AISettingsTests: XCTestCase {
         settings.aiService = .openAICompatible
         settings.aiAddress = "https://api.deepseek.com"
         var asked: [String] = []
-        _ = try settings.aiClient { asked.append($0); return "" }
+        let client = try XCTUnwrap(settings.aiClient { asked.append($0); return "" } as? APIClient)
+        XCTAssertEqual(asked, [], "not before it is needed: this is the main thread")
+        _ = try client.question("Q", systemPrompt: "S", isPlain: true)
         XCTAssertEqual(asked, ["https://api.deepseek.com"])
         settings.aiAddress = "http://api.deepseek.com"
         XCTAssertThrowsError(try settings.aiClient { _ in "" })
@@ -154,12 +174,24 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(server.requests.count, 2)
     }
 
-    func testRefusalsAreExplainedWithoutRepeatingTheKey() throws {
+    func testRefusalsNeverRepeatTheKey() throws {
+        let key = "sk-" + String(repeating: "x1", count: 60)
+        for status in [200, 400, 401, 403, 404, 422, 500] {
+            let server = try Server { _ in (status, [:], #"{"error":{"message":"\#(String(repeating: "Some words. ", count: 9))Bad key \#(key)"}}"#) }
+            XCTAssertThrowsError(try client(.openAICompatible, server.address, key: key).ask("Q", systemPrompt: "S")) {
+                let message = ($0 as? AIFailure)?.message ?? ""
+                XCTAssertFalse(message.isEmpty || message.contains("x1x1"), "\(status): \(message)")
+            }
+        }
+    }
+
+    func testRefusalsAreExplained() throws {
         for (status, body, expected) in [
             (401, #"{"error":{"message":"Incorrect key: sk-secret"}}"#, AIFailure.notSetUp("The AI service didn't accept the API key.")),
             (404, #"{"error":"model 'm' not found"}"#, .notSetUp("model 'm' not found")),
             (404, "", .notSetUp("There is no AI service at this address.")),
             (200, "<html>", .notSetUp("There is no AI service at this address.")),
+            (200, #"{"error":{"message":"Model overloaded"}}"#, .failed("Model overloaded")),
             (400, #"{"error":{"message":"no such thing"}}"#, .failed("no such thing")),
             (529, #"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#, .failed("Overloaded")),
             (500, "", .failed("HTTP error 500.")),

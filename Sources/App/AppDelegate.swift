@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: PilotPanel!
     private var carousel: CarouselPanel!
     private var tabs: TabCoordinator!
+    private var apps: AppCoordinator!
 
     private let enumerator = WindowEnumerator()
     private let capture = WindowCapture()
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var navigatorMenuItem: NSMenuItem!
     private var carouselMenuItem: NSMenuItem!
     private var tabsMenuItem: NSMenuItem!
+    private var appsMenuItem: NSMenuItem!
     private var updateManager: UpdateManager!
     private var previewGeneration: UInt64 = 0
     // Bumped at each selection INTENT via beginFocusRequest() — synchronously,
@@ -67,21 +69,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         startActivityTracking()
 
-        tabs = TabCoordinator(beginFocus: { [weak self] in
+        let beginFocus: () -> (WindowInfo) -> Void = { [weak self] in
             guard let self else { return { _ in } }
             let gen = self.beginFocusRequest()
             return { [weak self] window in
                 guard let self, !self.focusSuperseded(gen) else { return }
                 self.performFocus(window, generation: gen)
             }
+        }
+        tabs = TabCoordinator(beginFocus: beginFocus)
+        apps = AppCoordinator(beginFocus: beginFocus, recentWindows: { [tracker] in
+            tracker.recentWindows(limit: 100).map(\.id)
         })
 
         hotkeyManager = HotkeyManager(
             isTabsShortcutActive: TabSettings().isEnabled,
             onToggle: { [weak self] in self?.togglePanel() },
             onCarousel: { [weak self] in self?.showCarousel() },
-            onTabs: { [weak self] in self?.toggleTabs() }
+            onTabs: { [weak self] in self?.toggleTabs() },
+            onApps: { [weak self] in self?.toggleApps() }
         )
+        if hotkeyManager.isAppsShortcutActive { apps.prepare() }
         tabs.onEnabledChanged = { [weak self] in self?.tabsSettingsChanged() }
 
         updateManager = UpdateManager()
@@ -198,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showPanel() {
         tabs.dismiss()
+        apps.dismiss()
         // Snapshot active window duration before reading data
         tracker.recordDuration()
 
@@ -237,12 +246,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func toggleTabs() {
         if panel.isVisible { panel.dismiss() }
         if carousel.isVisible { carousel.dismiss() }
+        apps.dismiss()
         tabs.toggle()
     }
 
     private func tabsSettingsChanged() {
         hotkeyManager.isTabsShortcutActive = TabSettings().isEnabled
         updateMenuShortcuts()
+    }
+
+    // MARK: - App Overview
+
+    private func toggleApps(hint: String? = nil) {
+        if panel.isVisible { panel.dismiss() }
+        if carousel.isVisible { carousel.dismiss() }
+        tabs.dismiss()
+        apps.toggle(hint: hint)
     }
 
     // MARK: - Carousel
@@ -255,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Dismiss panel if open
         if panel.isVisible { panel.dismiss() }
         tabs.dismiss()
+        apps.dismiss()
 
         tracker.recordDuration()
 
@@ -1239,6 +1259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             withTitle: "Show Carousel (\(hotkeyManager.carouselShortcutDisplay))",
             action: #selector(carouselAction), keyEquivalent: ""
         )
+        appsMenuItem = menu.addItem(withTitle: "", action: #selector(appsAction), keyEquivalent: "")
         tabsMenuItem = menu.addItem(withTitle: "", action: #selector(tabsAction), keyEquivalent: "")
         menu.addItem(.separator())
         sidebarMenuItem = menu.addItem(
@@ -1270,6 +1291,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateMenuShortcuts() {
         navigatorMenuItem?.title = "Show Navigator (\(hotkeyManager.panelShortcutDisplay))"
         carouselMenuItem?.title = "Show Carousel (\(hotkeyManager.carouselShortcutDisplay))"
+        appsMenuItem?.title = hotkeyManager.isAppsShortcutActive
+            ? "Show Apps (\(hotkeyManager.appsShortcutDisplay))"
+            : "Show Apps"
         tabsMenuItem?.title = TabSettings().isEnabled
             ? "Show Browser Tabs (\(hotkeyManager.tabsShortcutDisplay))"
             : "Show Browser Tabs…"
@@ -1285,6 +1309,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func tabsAction() {
         toggleTabs()
+    }
+
+    @objc private func appsAction() {
+        // Whoever has found it in the menu wants the shortcut next time.
+        let isNew = !hotkeyManager.isAppsShortcutActive
+        hotkeyManager.isAppsShortcutActive = true
+        toggleApps(hint: isNew ? "Next time, press \(hotkeyManager.appsShortcutDisplay)" : nil)
     }
 
     @objc private func installCLIToolAction() {

@@ -334,6 +334,19 @@ final class OffScreenEnumerationTests: XCTestCase {
                        "AX present but window omitted → ghost ✕")
     }
 
+    // Apps leave windows on other desktops out of their AX list; a caller that
+    // knows where windows are can keep those, but not nameless surfaces.
+    func test_detectMinimized_axSuccess_omittedWindowOnAnotherDesktopIsKeptIfTitled() {
+        var entries: [(entry: [String: Any], tag: String)] = [
+            (cgEntry(id: 910, pid: 9001, ownerName: "Player", name: "Film"), ""),
+            (cgEntry(id: 911, pid: 9001, ownerName: "Player", name: nil), ""),
+            (cgEntry(id: 912, pid: 9001, ownerName: "Player", name: "Tab behind"), ""),
+        ]
+        WindowEnumerator.detectMinimized(
+            &entries, offScreenIDs: [910, 911, 912], isElsewhere: { $0 != 912 }, axWindows: { _ in [] })
+        XCTAssertEqual(entries.map(\.tag), ["", "✕", "✕"])
+    }
+
     // Case 5: AX succeeds and reports the window minimized → ○.
     func test_detectMinimized_axSuccess_minimizedWindow() {
         let entry = cgEntry(id: 904, pid: 9001, ownerName: "Terminal", name: "bash")

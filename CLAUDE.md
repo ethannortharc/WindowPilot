@@ -115,7 +115,16 @@ Tests/
 - Hardened runtime needs `scripts/WindowPilot.entitlements` (Apple Events) + `NSAppleEventsUsageDescription`
 - Try it without touching the user's Chrome: start one with `open -gna "Google Chrome" --args --user-data-dir=DIR …` (not from a shell directly, or Apple Events are refused) and set `WINDOWPILOT_CHROME_DATA_DIR=DIR` for the app or CLI
 
+### App Overview (Sources/*/Apps, AppCoordinator) and the shared OverviewPanel
+- `OverviewPanel` / `OverviewItemView` (Sources/UI/Overview) hold what the tab and app overviews share: panel recipe, search field, keys, layout. A change there needs both overviews tried
+- `WindowEnumerator.enumerateConcurrently` asks all apps at once: ~75ms with real answers, against ~330ms for `enumerate`, whose 10ms limit makes results vary from run to run. Only the app overview uses it so far
+- Apps leave windows on desktops that are not showing out of their AX window list. Titled + placed by CGS on such a desktop = real; no Space at all = ghost (background tabs of a tabbed window, bubbles)
+- Get to another desktop with `DesktopMap.slide(to:)` before `performFocus`: raising the window and making its app frontmost lets macOS slide there and leaves full-screen windows alone. The raise matters when the app also has a window in sight (frontmost alone then goes nowhere), and needs an element made from a remote token, because the app does not list that window. `performFocus` by itself ends up taking them out of full screen, because its simulated Ctrl+Arrow lacks the fn flag arrow shortcuts require (seen on macOS 26.5)
+- Icons are drawn ahead of time (`AppIcon.prepare`): the first request for an icon returns an empty frame that is filled in seconds later
+- The order of boxes and rows must not depend on recency or titles: the user reaches for places
+
 ## Known Pitfalls
+- A focus call to an app that is slow to respond blocks the main thread (synchronous AX), and hotkeys wait with it. Scripts must check that a panel is up before typing, or the keys land in the app behind
 - `CGWindowListCopyWindowInfo` returns `Unmanaged<CFArray>?` — handle nil, bridge to Swift carefully
 - `AXUIElementPerformAction` can silently fail — always check OSStatus return
 - `NSPanel` + `.nonactivatingPanel` + search bar keyboard input needs careful first-responder management

@@ -1,5 +1,6 @@
 import CoreGraphics
 import ApplicationServices
+import Foundation
 
 /// Abstracts window discovery so callers (and tests) are not coupled to CGWindowList.
 public protocol WindowEnumerating {
@@ -31,6 +32,32 @@ public final class WindowEnumerator: WindowEnumerating {
     ]
 
     public func enumerate(excludingPID: Int32?) -> [AppNode] {
+        let entries = Self.eligibleEntries(excludingPID: excludingPID)
+        return Self.nodes(from: entries, isElsewhere: { _ in false }, axWindows: { Self.realAXWindows($0) })
+    }
+
+    /// The same list, asked of all apps at once. That leaves each of them time
+    /// to answer, where `enumerate(excludingPID:)` guesses after 10ms, and still
+    /// takes a fraction of the time.
+    ///
+    /// - Parameter isElsewhere: whether a window is on a desktop that is not
+    ///   showing. Apps leave those out of their AX window list, which otherwise
+    ///   is the sign of a ghost; with this they are kept if titled.
+    public func enumerateConcurrently(excludingPID: Int32?, isElsewhere: (UInt32) -> Bool) -> [AppNode] {
+        let entries = Self.eligibleEntries(excludingPID: excludingPID)
+        let pids = Array(Set(entries.all.compactMap { $0.entry[Self.kOwnerPID] as? Int32 }))
+        let lock = NSLock()
+        var answers: [Int32: [(id: UInt32, isMinimized: Bool)]] = [:]
+        DispatchQueue.concurrentPerform(iterations: pids.count) { i in
+            guard let windows = Self.realAXWindows(pids[i], timeout: 0.25) else { return }
+            lock.withLock { answers[pids[i]] = windows }
+        }
+        return Self.nodes(from: entries, isElsewhere: isElsewhere, axWindows: { answers[$0] })
+    }
+
+    private typealias Entries = (all: [(entry: [String: Any], tag: String)], offScreenIDs: Set<UInt32>)
+
+    private static func eligibleEntries(excludingPID: Int32?) -> Entries {
         let displays = Self.getDisplayBounds()
 
         // ── Q1: on-screen windows ──
@@ -75,15 +102,24 @@ public final class WindowEnumerator: WindowEnumerating {
             seenIDs: &seenIDs,
             into: &allEntries
         )
-        let offScreenIDs = seenIDs.subtracting(onScreenIDs)
+        return (allEntries, seenIDs.subtracting(onScreenIDs))
+    }
+
+    private static func nodes(
+        from entries: Entries, isElsewhere: (UInt32) -> Bool,
+        axWindows: (pid_t) -> [(id: UInt32, isMinimized: Bool)]?
+    ) -> [AppNode] {
+        var allEntries = entries.all
 
         // ── Post-Q2: detect minimized windows via Accessibility ──
         // Off-screen windows with empty tags could be minimized or on another Space.
         // Use AX to check kAXMinimizedAttribute for accurate detection.
-        Self.detectMinimized(&allEntries, offScreenIDs: offScreenIDs)
+        detectMinimized(
+            &allEntries, offScreenIDs: entries.offScreenIDs, isElsewhere: isElsewhere, axWindows: axWindows
+        )
 
         // ── Build AppNodes ──
-        return Self.buildAppNodes(from: allEntries)
+        return buildAppNodes(from: allEntries)
     }
 
     /// Q2 merge: admit off-screen windows (other Spaces, minimized, etc.) not already
@@ -128,14 +164,14 @@ public final class WindowEnumerator: WindowEnumerating {
     // MARK: - Minimized detection via AX
 
     @_silgen_name("_AXUIElementGetWindow") @discardableResult
-    private static func _AXUIElementGetWindow(_ el: AXUIElement, _ wid: UnsafeMutablePointer<CGWindowID>) -> AXError
+    static func _AXUIElementGetWindow(_ el: AXUIElement, _ wid: UnsafeMutablePointer<CGWindowID>) -> AXError
 
     /// Real AX provider: returns each of the app's AX windows paired with its CGWindowID
     /// and minimized state, or `nil` when the `kAXWindowsAttribute` query fails outright
     /// (standalone helper/XPC processes — CursorUIViewService, AutoFill panels — expose no
     /// AX window list). This is the seam `detectMinimized` injects so its ✕/○-producing
     /// logic is unit-testable without a live Accessibility session.
-    static func realAXWindows(_ pid: pid_t) -> [(id: UInt32, isMinimized: Bool)]? {
+    static func realAXWindows(_ pid: pid_t, timeout: Float = 0.01) -> [(id: UInt32, isMinimized: Bool)]? {
         let appElement = AXUIElementCreateApplication(pid)
         // Bound per-PID AX messaging so first-call enumeration latency stays under the
         // 500ms QD-01 cap. detectMinimized now queries every candidate PID (the Q2 name
@@ -147,7 +183,7 @@ public final class WindowEnumerator: WindowEnumerating {
         // 20ms+ is ineffective. Safe by construction: a timeout surfaces as a query
         // failure ⇒ realAXWindows returns nil ⇒ detectMinimized's AX-failure branch drops
         // only untitled off-screen entries (the lattice-safe fallback), never a wrong focus.
-        AXUIElementSetMessagingTimeout(appElement, 0.01)
+        AXUIElementSetMessagingTimeout(appElement, timeout)
         var windowsRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let axWindows = windowsRef as? [AXUIElement] else { return nil }
@@ -183,7 +219,8 @@ public final class WindowEnumerator: WindowEnumerating {
     static func detectMinimized(
         _ entries: inout [(entry: [String: Any], tag: String)],
         offScreenIDs: Set<UInt32>,
-        axWindows: (pid_t) -> [(id: UInt32, isMinimized: Bool)]? = realAXWindows
+        isElsewhere: (UInt32) -> Bool = { _ in false },
+        axWindows: (pid_t) -> [(id: UInt32, isMinimized: Bool)]? = { realAXWindows($0) }
     ) {
         // Collect PIDs that have untagged off-screen windows (candidates for minimized)
         var candidatesByPID: [Int32: [Int]] = [:]  // pid → indices in entries
@@ -226,6 +263,8 @@ public final class WindowEnumerator: WindowEnumerating {
                 if minimizedIDs.contains(wid) {
                     entries[i].tag = "○"
                 } else if !allAXIDs.contains(wid) {
+                    let hasTitle = !(entries[i].entry[kWindowName] as? String ?? "").isEmpty
+                    if hasTitle, isElsewhere(wid) { continue }
                     entries[i].tag = "✕"  // ghost window — no AX representation
                 }
             }

@@ -49,11 +49,9 @@ final class TabCoordinator {
         guard settings.isEnabled else { offerTabs(); return }
 
         conversation = []
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
         // What was there last time shows at once; the current state replaces it
         // a tenth of a second later.
-        panel.show(on: screen, dimming: settings.dimming, isAIEnabled: settings.isAIEnabled)
+        panel.show(on: .underPointer, dimming: settings.dimming, isAIEnabled: settings.isAIEnabled)
         if snapshot.tabs.isEmpty { panel.setStatus(.message("Reading tabs…")) }
         // Now or never: it must not go out by itself some other day.
         let request = pendingRequest

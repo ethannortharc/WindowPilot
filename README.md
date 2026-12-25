@@ -14,16 +14,25 @@ WindowPilot is a native macOS window navigator for switching individual windows�
 
 WindowPilot takes a recognition-first approach: show the windows themselves, then let you choose the one you recognize.
 
-## Four ways to switch
+## Five ways to switch
 
 | Mode | How to open it | Best for |
 |---|---|---|
 | **Recent** | Press `Option+Space` | See frequently and recently used windows as screenshot cards. Click a card or use the keyboard to switch. |
 | **All Windows** | Open the navigator and select **All Windows** | Browse an App → Windows tree, filter by app or title, inspect the larger preview, then press Enter. |
 | **Carousel** | Hold `Control+Option+Space` | Move through individual windows with the arrow keys and release the modifiers to switch. |
+| **App overview** | Choose **Show Apps** from the menu bar icon; from then on, press `Control+Shift+Space` | See every window by desktop, spread over the screen, go to one, or open an app that is not running. |
 | **Sidebar** | Choose **Show Sidebar** from the menu bar icon | Keep a mouse-friendly strip of recent or pinned windows at the right edge of the screen. |
 
 The main navigator is a non-activating AppKit panel, so the app you are working in remains active while you browse.
+
+## App overview
+
+Every open window, in one box per desktop, with full-screen, minimized and hidden ones in boxes of their own. Everything keeps its place, so you can reach for it without reading. The arrow on a box goes to that desktop, and full-screen apps stay in full screen.
+
+Start typing to find a window or open any app on this Mac; the line under the search field says what Return will do. Names work the way you type them: initials (`gc` for Google Chrome), pinyin (`weixin` or `wx` for 微信), and an app's name in any of your preferred languages.
+
+The shortcut, and how much the desktop is darkened, can be changed in **Settings…**. Desktops without any window are not shown.
 
 ## Browser tabs
 
@@ -90,6 +99,7 @@ When leaving a full-screen window, WindowPilot may need to take that window out 
 ## Privacy
 
 - Window metadata and screenshot previews are processed locally.
+- The app overview reads the names and icons of installed apps on this Mac. Nothing is stored or sent.
 - Recent-window activity is session-only and is not persisted.
 - Screenshot previews use a bounded in-memory cache.
 - Optional Sidebar pins are stored locally in Application Support.

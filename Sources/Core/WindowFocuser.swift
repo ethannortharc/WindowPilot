@@ -19,13 +19,13 @@ private func GetProcessForPID(_ pid: pid_t, _ psn: UnsafeMutablePointer<ProcessS
 
 // CGS: direct Space switching (for when SkyLight alone doesn't trigger Space switch)
 @_silgen_name("CGSMainConnectionID")
-private func CGSMainConnectionID() -> UInt32
+func CGSMainConnectionID() -> UInt32
 
 @_silgen_name("CGSCopySpacesForWindows")
-private func CGSCopySpacesForWindows(_ cid: UInt32, _ mask: Int, _ wids: CFArray) -> CFArray?
+func CGSCopySpacesForWindows(_ cid: UInt32, _ mask: Int, _ wids: CFArray) -> CFArray?
 
 @_silgen_name("CGSCopyManagedDisplaySpaces")
-private func CGSCopyManagedDisplaySpaces(_ cid: UInt32) -> CFArray?
+func CGSCopyManagedDisplaySpaces(_ cid: UInt32) -> CFArray?
 
 @_silgen_name("CGSManagedDisplaySetCurrentSpace")
 private func CGSManagedDisplaySetCurrentSpace(_ cid: UInt32, _ display: CFString, _ space: UInt64)

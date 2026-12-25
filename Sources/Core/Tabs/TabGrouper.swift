@@ -144,7 +144,7 @@ public enum TabSearch {
         return scored.sorted { ($0.score, -$0.order) > ($1.score, -$1.order) }.map(\.tab)
     }
 
-    private static func titleScore(_ title: String, _ word: String) -> Int {
+    static func titleScore(_ title: String, _ word: String) -> Int {
         guard let range = title.range(of: word) else { return 0 }
         if range.lowerBound == title.startIndex { return 100 }
         let before = title[title.index(before: range.lowerBound)]
@@ -153,7 +153,7 @@ public enum TabSearch {
 
     /// Case-, accent- and width-insensitive form (full-width letters typed
     /// through a Chinese input method match their plain counterparts).
-    private static func fold(_ s: String) -> String {
+    static func fold(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 }

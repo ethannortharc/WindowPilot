@@ -2,7 +2,7 @@ import AppKit
 import HotKey
 import WindowPilotCore
 
-/// Settings: global keyboard shortcuts and the browser-tab feature.
+/// Settings: global keyboard shortcuts, the overviews and the browser-tab feature.
 final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
 
     /// The tab feature was switched on or off.
@@ -13,6 +13,8 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
 
     private let panelRecorder = ShortcutRecorderButton()
     private let carouselRecorder = ShortcutRecorderButton()
+    private let appsRecorder = ShortcutRecorderButton()
+    private let appsCheckbox = NSButton(checkboxWithTitle: "On", target: nil, action: nil)
     private let tabsRecorder = ShortcutRecorderButton()
     private let tabsCheckbox = NSButton(checkboxWithTitle: "Show Google Chrome tabs", target: nil, action: nil)
     private let aiCheckbox = NSButton(checkboxWithTitle: "Let Claude sort tabs and answer requests (sends titles and addresses)", target: nil, action: nil)
@@ -47,11 +49,15 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
     private func refresh() {
         panelRecorder.keyCombo = hotkeyManager.panelCombo
         carouselRecorder.keyCombo = hotkeyManager.carouselCombo
+        appsRecorder.keyCombo = hotkeyManager.appsCombo
+        appsRecorder.isEnabled = hotkeyManager.isAppsShortcutActive
+        appsCheckbox.state = hotkeyManager.isAppsShortcutActive ? .on : .off
         tabsRecorder.keyCombo = hotkeyManager.tabsCombo
         tabsCheckbox.state = tabSettings.isEnabled ? .on : .off
         aiCheckbox.state = tabSettings.isAIEnabled ? .on : .off
         dimmingSlider.doubleValue = tabSettings.dimming
-        for control in [tabsRecorder, aiCheckbox, dimmingSlider] as [NSControl] { control.isEnabled = tabSettings.isEnabled }
+        for control in [tabsRecorder, aiCheckbox] as [NSControl] { control.isEnabled = tabSettings.isEnabled }
+        dimmingSlider.isEnabled = tabSettings.isEnabled || hotkeyManager.isAppsShortcutActive
         hiddenSitesField.isEnabled = tabSettings.isEnabled && tabSettings.isAIEnabled
     }
 
@@ -60,8 +66,11 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
     private func setupUI() {
         connect(panelRecorder) { [hotkeyManager] in hotkeyManager.updatePanel($0) }
         connect(carouselRecorder) { [hotkeyManager] in hotkeyManager.updateCarousel($0) }
+        connect(appsRecorder) { [hotkeyManager] in hotkeyManager.updateApps($0) }
         connect(tabsRecorder) { [hotkeyManager] in hotkeyManager.updateTabs($0) }
 
+        appsCheckbox.target = self
+        appsCheckbox.action = #selector(appsSettingChanged)
         hiddenSitesField.delegate = self
         for control in [tabsCheckbox, aiCheckbox, dimmingSlider] as [NSControl] {
             control.target = self
@@ -77,10 +86,11 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
         let grid = NSGridView(views: [
             [label("Window Navigator:"), panelRecorder],
             [label("Window Carousel:"), carouselRecorder],
+            [label("App Overview:"), NSStackView(views: [appsRecorder, appsCheckbox])],
+            [label("Darken Desktop:"), dimmingSlider],
             [separator],
             [label("Browser Tabs:"), tabsCheckbox],
             [label("Tab Overview:"), tabsRecorder],
-            [label("Darken Desktop:"), dimmingSlider],
             [NSGridCell.emptyContentView, aiCheckbox],
             [label("Hide From Claude:"), hiddenSitesField],
             [NSGridCell.emptyContentView, hiddenSitesNote],
@@ -89,9 +99,9 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
         grid.columnSpacing = 12
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
-        grid.mergeCells(inHorizontalRange: NSRange(location: 0, length: 2), verticalRange: NSRange(location: 2, length: 1))
-        grid.cell(atColumnIndex: 0, rowIndex: 2).xPlacement = .fill
-        grid.row(at: 8).topPadding = -6
+        grid.mergeCells(inHorizontalRange: NSRange(location: 0, length: 2), verticalRange: NSRange(location: 4, length: 1))
+        grid.cell(atColumnIndex: 0, rowIndex: 4).xPlacement = .fill
+        grid.row(at: 9).topPadding = -6
 
         hiddenSitesNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         hiddenSitesNote.lineBreakMode = .byTruncatingTail
@@ -122,6 +132,11 @@ final class PreferencesWindow: NSPanel, NSTextFieldDelegate {
             hotkeyManager.resumeAll()
         }
         recorder.onRecordingCancelled = { [hotkeyManager] in hotkeyManager.resumeAll() }
+    }
+
+    @objc private func appsSettingChanged() {
+        hotkeyManager.isAppsShortcutActive = appsCheckbox.state == .on
+        refresh()
     }
 
     @objc private func tabSettingChanged() {
